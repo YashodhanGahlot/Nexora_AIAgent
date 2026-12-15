@@ -64,11 +64,23 @@ cd Nexora_AIAgent
 
 Configure the required API credentials using environment variables or a local Spring configuration file.
 
-Run the application:
+For policy tools, start the standalone Nexora MCP server in a separate terminal.
+If you built it in `~/NexoraMcpServer`, run
+
+```bash
+java -jar ~/NexoraMcpServer/target/nexora-mcp-server-1.0.0.jar
+```
+
+From the chatbot directory, run
 
 ```bash
 ./mvnw spring-boot:run
 ```
+
+The chatbot connects to `http://127.0.0.1:8081/mcp` when it first needs a tool.
+If the server is offline, the chatbot can still start. Policy questions receive
+a fallback message until the server is available. Start the server and retry
+the question without restarting the chatbot.
 
 ## Security
 
