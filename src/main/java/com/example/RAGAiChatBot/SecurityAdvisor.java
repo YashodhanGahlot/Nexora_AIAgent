@@ -19,9 +19,11 @@ import java.util.Optional;
 public final class SecurityAdvisor implements CallAdvisor, StreamAdvisor {
 
     private final InputGuardrails guardrails;
+    private final OutputGuardrails confidential;
 
-    public SecurityAdvisor(InputGuardrails guardrails) {
+    public SecurityAdvisor(InputGuardrails guardrails, OutputGuardrails confidential) {
         this.guardrails = guardrails;
+        this.confidential = confidential;
     }
 
     @Override
@@ -46,7 +48,11 @@ public final class SecurityAdvisor implements CallAdvisor, StreamAdvisor {
 
     private Optional<ChatClientResponse> refusal(ChatClientRequest request) {
         String question = request.prompt().getUserMessage().getText();
-        return guardrails.rejectionFor(question).map(reason -> {
+        var rejection = guardrails.rejectionFor(question);
+        if (rejection.isEmpty() && confidential.blocks(question)) {
+            rejection = Optional.of("Please remove sensitive information and try again.");
+        }
+        return rejection.map(reason -> {
             ChatTrace.from(request).outcome("input_blocked");
             return ChatClientResponse.builder()
                     .chatResponse(new ChatResponse(List.of(GuardrailRefusal.generation(reason))))

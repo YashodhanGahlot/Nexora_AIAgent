@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Nexora AI Support</title>
+  <title>Nexora AI Assistant</title>
   <style>
     :root {
       color-scheme: light;
@@ -40,7 +40,7 @@
       font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
     }
 
-    button, input { color: inherit; font: inherit; }
+    button, input, textarea, select { color: inherit; font: inherit; }
     button {
       display: inline-flex;
       align-items: center;
@@ -93,6 +93,8 @@
       box-shadow: var(--shadow);
     }
     #reset .icon { width: 17px; }
+    #history { width: clamp(86px, 19vw, 205px); text-overflow: ellipsis; }
+    #earlier { margin: 0 auto 18px; font-size: 14px; color: var(--muted); }
 
     main, footer { width: min(800px, 100% - 40px); margin-inline: auto; }
     .scroll {
@@ -180,8 +182,36 @@
       box-shadow: 0 4px 10px #36241006, 0 10px 32px #3624100a;
     }
     form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px #fa60261c; }
-    input { flex: 1; min-width: 0; padding: 8px 0; background: transparent; border: 0; outline: none; }
-    input::placeholder { color: var(--muted); }
+    input, textarea { flex: 1; min-width: 0; padding: 8px 0; background: transparent; border: 0; outline: none; }
+    textarea { resize: none; field-sizing: content; max-height: 20dvh; }
+    textarea::placeholder { color: var(--muted); }
+    .toolbar, #modes { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .toolbar { margin-bottom: 10px; justify-content: space-between; }
+    #modes button, select, input::file-selector-button {
+      padding: 6px 11px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #modes button[aria-pressed=true] { background: var(--text); border-color: var(--text); color: var(--page); }
+    #modes button:enabled:hover { border-color: var(--accent); }
+    #recording { font-size: 14px; }
+    #record { padding: 8px; margin-right: 6px; font-size: 13px; font-weight: 600; }
+    #record[aria-pressed=true] { color: var(--accent); }
+    input::file-selector-button { margin-right: 10px; color: var(--text); }
+    .bot a { color: var(--text); min-width: 0; text-underline-offset: 4px; }
+    .bot img { display: block; max-width: min(420px, 100%); border-radius: 16px; margin-bottom: 8px; }
+    @media (max-width: 400px) {
+      #modes button { padding: 6px 8px; font-size: 12px; }
+      #reset span { display: none; }
+      #reset { padding: 9px; }
+      .brand { font-size: 18px; }
+    }
     #sendButton { background: var(--accent); color: white; border-radius: 15px; width: 46px; height: 46px; }
     #sendButton:enabled:hover { background: #dd470d; }
     #sendButton .icon { width: 24px; height: 24px; stroke-width: 2.2; }
@@ -233,15 +263,18 @@
     <svg width="32" height="32" viewBox="0 0 32 32" fill="var(--accent)" aria-hidden="true">
       <path d="M1 28V8a5 5 0 0 1 9-3l12 15V4h9v20a5 5 0 0 1-9 3L10 12v16Z"/>
     </svg>
-    Nexora<span>AI Support</span>
+    Nexora<span>AI Assistant</span>
   </div>
+  <select id="history" aria-label="Open a saved chat" hidden>
+    <option value="">History</option>
+  </select>
   <button id="theme" type="button" aria-label="Dark mode" aria-pressed="false" title="Toggle theme">
     <svg class="icon moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg>
     <svg class="icon sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>
   </button>
-  <button id="reset" type="button">
+  <button id="reset" type="button" aria-label="New chat" title="New chat">
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
-    New chat
+    <span>New chat</span>
   </button>
 </header>
 
@@ -277,30 +310,31 @@
         </g>
       </svg>
       <h1>How can I help you today?</h1>
-      <p>Pick a question or ask me anything about Nexora policies.</p>
+      <p>Try a prompt below or write your own.</p>
     </div>
 
+    <button id="earlier" type="button" hidden>Load earlier messages</button>
     <div id="chatBox" role="log" aria-label="Chat messages" aria-relevant="additions text"></div>
 
-    <div id="questions" role="group" aria-label="Suggested questions">
+    <div id="questions" role="group" aria-label="Suggested prompts">
       <button class="question" type="button" style="--ink:#d75217;--tint:#fff0e6">
-        <svg class="icon tile" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6m6-2h-4a2 2 0 0 0 0 4h2a2 2 0 0 1 0 4H9m3-10v2m0 8v2"/></svg>
-        <span><strong>Returns &amp; refunds</strong><span class="query">How long does a refund take?</span></span>
+        <svg class="icon tile" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 17 14-14a2.8 2.8 0 0 1 4 4L7 21l-5 1ZM15 5l4 4M13 21h8"/></svg>
+        <span><strong>Creative writing</strong><span class="query">Write a haiku about rain.</span></span>
         <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><path id="diagonal" d="M6 18 18 6M6 6h12v12"/></svg>
       </button>
       <button class="question" type="button" style="--ink:#326ade;--tint:#eaf1ff">
-        <svg class="icon tile" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17H2V5h12v12H8m6-9h4l4 5v4h-2m-6 0h2"/><circle cx="5.5" cy="17.5" r="2.5"/><circle cx="18" cy="17.5" r="2.5"/></svg>
-        <span><strong>Shipping &amp; delivery</strong><span class="query">What does express delivery cost?</span></span>
+        <svg class="icon tile" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14"/></svg>
+        <span><strong>Learn something</strong><span class="query">Why is the sky blue?</span></span>
         <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><use href="#diagonal"/></svg>
       </button>
       <button class="question" type="button" style="--ink:#8852d7;--tint:#f2ecff">
-        <svg class="icon tile" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-5 9 5v6M3 7v10l9 5V12M3 7l9 5 9-5M7.5 4.5l9 5M16 16l5 5m0-5-5 5"/></svg>
-        <span><strong>Order cancellations</strong><span class="query">When can I cancel my order?</span></span>
+        <svg class="icon tile" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9H9ZM9 20h6m-5 3h4"/></svg>
+        <span><strong>Brainstorm ideas</strong><span class="query">Suggest five weekend projects.</span></span>
         <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><use href="#diagonal"/></svg>
       </button>
       <button class="question" type="button" style="--ink:#138362;--tint:#e3f7ef">
-        <svg class="icon tile" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2q4 3 8 3v6q0 7-8 11-8-4-8-11V5q4 0 8-3Z"/><path d="m8.5 12 2.5 2.5 5-5"/></svg>
-        <span><strong>Warranty &amp; replacements</strong><span class="query">What does the warranty cover?</span></span>
+        <svg class="icon tile" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h12M8 2v3m3 0q-2 8-8 11M5 9q2 4 6 6m1 6 5-12 5 12m-8-4h6"/></svg>
+        <span><strong>Translate</strong><span class="query">Say “Good morning” in French.</span></span>
         <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><use href="#diagonal"/></svg>
       </button>
     </div>
@@ -310,15 +344,32 @@
 <footer>
   <button id="suggest" type="button" aria-controls="questions" aria-expanded="false" hidden>
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4ZM8 8h8m-8 4h5"/></svg>
-    Suggested questions
+    Suggested prompts
   </button>
+  <div class="toolbar">
+    <div id="modes" role="group" aria-label="Choose a service">
+      <button type="button" value="chat" aria-pressed="true">Chat</button>
+      <button type="button" value="text-to-image" aria-pressed="false">Image</button>
+      <button type="button" value="voice-to-text" aria-pressed="false">Transcribe</button>
+      <button type="button" value="text-to-pdf" aria-pressed="false">PDF</button>
+    </div>
+    <select id="style" aria-label="Image style" hidden>
+      <option value="auto">Auto style</option>
+      <option value="watercolor">Watercolor</option>
+      <option value="photography">Photography</option>
+      <option value="illustration">Illustration</option>
+      <option value="pixel-art">Pixel art</option>
+    </select>
+  </div>
   <form id="chatForm">
-    <input id="userInput" type="text" aria-label="Policy question" placeholder="Ask about Nexora policies…" autocomplete="off" required>
-    <button id="sendButton" type="submit" aria-label="Send question">
+    <textarea id="userInput" rows="1" aria-label="Prompt" placeholder="Message Nexora…" autocomplete="off" required></textarea>
+    <input id="recording" type="file" aria-label="Audio recording" accept=".wav,.mp3,.ogg,.flac,.webm,.m4a" hidden disabled required>
+    <button id="record" type="button" aria-pressed="false" hidden>Record</button>
+    <button id="sendButton" type="submit" aria-label="Send prompt">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
     </button>
   </form>
-  <p>Nexora AI can make mistakes. Check important details.</p>
+  <p role="status">Chat history is saved on the server for this browser. Check important details.</p>
 </footer>
 
 <script>
@@ -327,9 +378,108 @@
   const questions = document.getElementById("questions");
   const suggest = document.getElementById("suggest");
   const reset = document.getElementById("reset");
+  const historyPicker = document.getElementById("history");
+  const earlier = document.getElementById("earlier");
+  let conversationId = "";
+  let firstTurn = 1;
   const theme = document.getElementById("theme");
   const input = document.getElementById("userInput");
   const send = document.getElementById("sendButton");
+
+  const form = document.getElementById("chatForm");
+  const recording = document.getElementById("recording");
+  const record = document.getElementById("record");
+  const audioType = navigator.mediaDevices?.getUserMedia && window.MediaRecorder &&
+    ["audio/webm;codecs=opus", "audio/ogg;codecs=opus"].find(type => MediaRecorder.isTypeSupported(type));
+  const style = document.getElementById("style");
+  const modes = document.querySelectorAll("#modes button");
+  const hint = document.querySelector("footer p");
+  const defaultHint = hint.textContent;
+  const heading = document.querySelector("h1");
+  const intro = document.querySelector(".intro p");
+  const services = {
+    chat: ["How can I help you today?", "Try a prompt below or write your own.", "Message Nexora…"],
+    "text-to-image": ["What should I draw?", "Describe a scene and choose an image style.", "Describe your image…"],
+    "voice-to-text": ["Transcribe a recording", "Choose a short audio file up to 10 MB.", ""],
+    "text-to-pdf": ["Create a PDF", "Paste your text. Line breaks are preserved.", "Enter the text for your PDF…"]
+  };
+  let mode = "chat";
+
+  function selectMode(value) {
+    mode = value;
+    for (const button of modes) button.setAttribute("aria-pressed", button.value === mode);
+    const isVoice = mode === "voice-to-text";
+    input.hidden = input.disabled = isVoice;
+    recording.hidden = recording.disabled = !isVoice;
+    record.hidden = !isVoice || !audioType;
+    style.hidden = mode !== "text-to-image";
+    const chatting = scrollArea.classList.contains("chatting");
+    showQuestions(mode === "chat" && !chatting);
+    suggest.hidden = mode !== "chat" || !chatting;
+    [heading.textContent, intro.textContent, input.placeholder] = services[mode];
+    send.setAttribute("aria-label", mode === "chat" ? "Send prompt" : heading.textContent);
+    hint.textContent = isVoice ? "Audio is sent to Gemini for transcription. Limit 10 MB."
+      : mode === "text-to-image" ? "Images are generated locally on this Mac. The first image may take a little longer."
+      : mode === "text-to-pdf" ? "Up to 2,000 characters. Press Enter for a new line." : defaultHint;
+  }
+
+  for (const button of modes) button.onclick = () => selectMode(button.value);
+
+  function setBusy(busy) {
+    send.disabled = reset.disabled = style.disabled = record.disabled = busy;
+    historyPicker.disabled = earlier.disabled = busy;
+    for (const button of modes) button.disabled = busy;
+  }
+
+  let recorder;
+  record.onclick = async () => {
+    if (recorder) {
+      record.disabled = true;
+      recorder.stop();
+      return;
+    }
+    setBusy(true);
+    recording.disabled = true;
+    let stream, timer;
+    function release() {
+      clearTimeout(timer);
+      stream?.getTracks().forEach(track => track.stop());
+      recorder = null;
+      record.textContent = "Record";
+      record.setAttribute("aria-pressed", false);
+      recording.disabled = false;
+      setBusy(false);
+    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recorder = new MediaRecorder(stream, { mimeType: audioType });
+      const chunks = [];
+      recorder.ondataavailable = event => chunks.push(event.data);
+      recorder.onerror = () => {
+        recorder.onstop = null;
+        release();
+        hint.textContent = "Recording failed. Try uploading an audio file.";
+      };
+      recorder.onstop = () => {
+        release();
+        const ext = audioType.includes("ogg") ? "ogg" : "webm";
+        const file = new File(chunks, "recording." + ext, { type: audioType });
+        const selection = new DataTransfer();
+        selection.items.add(file);
+        recording.files = selection.files;
+        hint.textContent = "Recording ready. Press Send to transcribe with Gemini.";
+      };
+      recorder.start();
+      timer = setTimeout(() => recorder.stop(), 60000);
+      record.textContent = "Stop";
+      record.setAttribute("aria-pressed", true);
+      record.disabled = false;
+      hint.textContent = "Recording for up to one minute. Press Stop when finished.";
+    } catch {
+      release();
+      hint.textContent = "Microphone unavailable. Check permissions or upload an audio file.";
+    }
+  };
 
   theme.onclick = () => {
     const dark = document.documentElement.classList.toggle("dark");
@@ -349,52 +499,179 @@
     }
   };
 
-  reset.onclick = () => {
+  function selectConversation(id) {
+    conversationId = id;
+    historyPicker.value = id;
+    if (id) sessionStorage.setItem("nexora.chat", id);
+    else sessionStorage.removeItem("nexora.chat");
+  }
+
+  function clearChat() {
+    for (const link of chatBox.querySelectorAll("a[download]")) URL.revokeObjectURL(link.href);
     chatBox.replaceChildren();
+    earlier.hidden = true;
     scrollArea.classList.remove("chatting");
-    suggest.hidden = true;
-    showQuestions(true);
+    form.reset();
+    style.value = "auto";
+    selectMode("chat");
     scrollArea.scrollTop = 0;
     input.value = "";
     input.focus();
+  }
+
+  reset.onclick = () => {
+    selectConversation("");
+    clearChat();
   };
 
-  function addMessage(text, type) {
+  function addMessage(text, type, parent = chatBox, timestamp) {
     const message = document.createElement("p");
     message.className = "message " + type;
     message.textContent = text;
-    chatBox.appendChild(message);
+    if (timestamp) message.title = new Date(timestamp).toLocaleString();
+    parent.appendChild(message);
     return message;
+  }
+
+  async function openChat(id, older = false) {
+    setBusy(true);
+    try {
+      const url = "/api/conversations/" + encodeURIComponent(id) + (older ? "?beforeTurn=" + firstTurn : "");
+      const response = await fetch(url);
+      if (!response.ok) throw new Error();
+      const turns = await response.json();
+      if (!older) {
+        clearChat();
+        selectConversation(id);
+        scrollArea.classList.add("chatting");
+        selectMode("chat");
+      }
+      const height = scrollArea.scrollHeight;
+      const batch = document.createDocumentFragment();
+      for (const turn of turns) {
+        addMessage(turn.userMessage, "user", batch, turn.sentAt);
+        addMessage(turn.assistantMessage, "bot", batch, turn.answeredAt);
+      }
+      chatBox.prepend(batch);
+      firstTurn = turns[0]?.turnNumber || 1;
+      earlier.hidden = firstTurn <= 1;
+      scrollArea.scrollTop = older ? scrollArea.scrollHeight - height : scrollArea.scrollHeight;
+    } catch {
+      historyPicker.value = conversationId;
+      hint.textContent = "Could not open that chat. Refresh to try again.";
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  historyPicker.onchange = () => historyPicker.value ? openChat(historyPicker.value) : reset.click();
+  earlier.onclick = () => openChat(conversationId, true);
+
+  function rememberChat(id, title, date) {
+    for (const option of historyPicker.options) {
+      if (option.value === id) {
+        title = option.title;
+        option.remove();
+        break;
+      }
+    }
+    const option = new Option(title.slice(0, 64) + " · " + new Date(date).toLocaleDateString(), id);
+    option.title = title.slice(0, 64);
+    historyPicker.add(option, 1);
+    historyPicker.hidden = false;
+  }
+
+  async function loadChats() {
+    setBusy(true);
+    try {
+      const response = await fetch("/api/conversations");
+      if (!response.ok) throw new Error();
+      const chats = await response.json();
+      for (const chat of chats.reverse()) rememberChat(chat.id, chat.title, chat.updatedAt);
+      const id = sessionStorage.getItem("nexora.chat");
+      if (chats.some(chat => chat.id === id)) await openChat(id);
+    } catch {
+      hint.textContent = "Chat history is unavailable. Refresh to try again.";
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function showDownload(reply, blob, image) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = image ? (blob.type === "image/jpeg" ? "nexora.jpg" : "nexora.png") : "nexora.pdf";
+    link.textContent = image ? "Download image" : "Download PDF";
+    if (image) {
+      const preview = document.createElement("img");
+      preview.src = link.href;
+      preview.alt = "Generated image";
+      link.prepend(preview);
+    }
+    reply.replaceChildren(link);
   }
 
   async function ask(query) {
     if (!query || send.disabled) return;
-    send.disabled = reset.disabled = true;
+    const voice = mode === "voice-to-text";
+    const image = mode === "text-to-image";
+    const pdf = mode === "text-to-pdf";
+    const path = "/api/" + mode + (image ? "?style=" + encodeURIComponent(style.value) : "");
+    const options = { method: "POST" };
+    if (voice) {
+      options.body = new FormData();
+      options.body.append("file", query);
+    } else {
+      options.headers = { "Content-Type": "text/plain;charset=UTF-8" };
+      if (mode === "chat") {
+        options.headers.Accept = "text/plain";
+        if (conversationId) options.headers["X-Conversation-Id"] = conversationId;
+      }
+      options.body = query;
+    }
+
+    setBusy(true);
     scrollArea.classList.add("chatting");
     showQuestions(false);
     suggest.hidden = true;
-    addMessage(query, "user");
-    const reply = addMessage("Checking Nexora policies…", "bot pending");
+    addMessage(voice ? query.name : query, "user");
+    const reply = addMessage(image ? "Creating your image locally…" : "Working on your request…", "bot pending");
     scrollArea.scrollTop = scrollArea.scrollHeight;
 
     try {
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "text/plain;charset=UTF-8", "Accept": "text/plain" },
-        body: query
-      });
-      if (!response.ok) throw new Error("Request failed");
-      const answer = await response.text();
-      if (!answer.trim()) throw new Error("Empty answer");
-      reply.textContent = answer;
+      const response = await fetch(path, options);
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        reply.textContent = response.status === 413 ? "Choose a recording up to 10 MB."
+          : mode === "chat" && response.status === 409 ? "This chat changed in another tab. Refresh and try again."
+          : mode === "chat" && response.status === 404 ? "This chat is unavailable. Start a new chat."
+          : error.error || "Could not complete your request. Please try again.";
+        return;
+      }
+      if (image || pdf) {
+        const blob = await response.blob();
+        if (!blob.size || !(image ? ["image/png", "image/jpeg"].includes(blob.type) : blob.type === "application/pdf")) {
+          throw new Error("Unexpected file format");
+        }
+        showDownload(reply, blob, image);
+      } else {
+        const text = await response.text();
+        if (!text.trim()) throw new Error("Empty reply");
+        reply.textContent = text;
+        const id = response.headers.get("X-Conversation-Id");
+        if (mode === "chat" && id) {
+          rememberChat(id, query, Date.now());
+          selectConversation(id);
+        }
+      }
     } catch {
       reply.textContent = "Something went wrong. Please try again.";
     } finally {
       reply.classList.remove("pending");
-      send.disabled = reset.disabled = false;
-      suggest.hidden = false;
+      setBusy(false);
+      suggest.hidden = mode !== "chat";
       reply.scrollIntoView({ block: reply.offsetHeight > scrollArea.clientHeight ? "start" : "nearest" });
-      if (window.matchMedia("(pointer: fine)").matches) input.focus();
+      if (!voice && window.matchMedia("(pointer: fine)").matches) input.focus();
     }
   }
 
@@ -402,13 +679,27 @@
     button.onclick = () => ask(button.querySelector(".query").textContent);
   }
 
-  document.getElementById("chatForm").onsubmit = event => {
+  input.onkeydown = event => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing && mode !== "text-to-pdf") {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  };
+
+  form.onsubmit = event => {
     event.preventDefault();
-    const query = input.value.trim();
-    if (!query || send.disabled) return;
+    if (send.disabled) return;
+    if (mode === "voice-to-text") {
+      ask(recording.files[0]);
+      return;
+    }
+    if (!input.value.trim()) return;
+    const query = mode === "text-to-pdf" ? input.value : input.value.trim();
     input.value = "";
     ask(query);
   };
+
+  loadChats();
 </script>
 </body>
 </html>

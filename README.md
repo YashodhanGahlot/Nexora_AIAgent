@@ -1,105 +1,184 @@
 # Nexora AI
 
-**Intelligent customer support powered by Agentic AI, RAG and MCP.**
+Nexora provides chat, image generation, voice transcription and PDF export through
+four separate HTTP controllers. Chat remembers the selected conversation in
+PostgreSQL. Media requests run independently and stay out of the transcript.
 
-Nexora AI is an AI-powered e-commerce customer support system that combines Large Language Models, Retrieval-Augmented Generation and external tool integration to deliver context-aware, reliable and actionable responses.
+## Run locally
 
-Built with Spring AI, the project explores the engineering behind intelligent AI applications beyond conventional chatbots.
+Start PostgreSQL and create the `nexora` database once. On macOS with Homebrew
+PostgreSQL 17 installed, run the following commands if needed.
 
-## Key Features
-
-- **Retrieval-Augmented Generation (RAG)** — Retrieves relevant information from policy documents using semantic similarity search.
-- **Model Context Protocol (MCP)** — Enables integration with external tools and resources.
-- **Tool Calling** — Allows the AI to interact with external capabilities beyond text generation.
-- **Input Guardrails** — Validates incoming user queries before processing.
-- **Output Guardrails** — Validates AI-generated responses before delivery.
-- **LLM Evaluation** — Evaluates generated responses to improve reliability.
-- **Optimized Retrieval** — Improves the relevance of retrieved context.
-- **Vector Search** — Enables semantic document retrieval through Pinecone.
-
-## Tech Stack
-
-| Technology | Purpose |
-|---|---|
-| Java | Core programming language |
-| Spring Boot | Backend framework |
-| Spring AI | AI orchestration and integration |
-| Google Gemini | Large Language Model |
-| Pinecone | Vector database |
-| MCP | External tool and resource integration |
-| Maven | Dependency management |
-| Git & GitHub | Version control |
-
-## System Architecture
-
-```mermaid
-flowchart TD
-    A[User Query] --> B[Input Guardrails]
-    B --> C[Spring AI Orchestration]
-    C <--> D[RAG Pipeline]
-    D <--> E[(Pinecone Vector DB)]
-    C <--> F[MCP Server and Tools]
-    C <--> G[Gemini LLM]
-    C --> H[LLM Evaluation]
-    H --> I[Output Guardrails]
-    I --> J[Final Response]
+```sh
+brew services start postgresql@17
+createdb nexora
 ```
 
-## Use Cases
+The app requires PostgreSQL at startup. Hibernate creates and updates the tables
+from the two JPA entities. The default URL is `jdbc:postgresql://127.0.0.1:5432/nexora`
+with your OS username. Override it with `SPRING_DATASOURCE_URL`,
+`SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD` as needed.
 
-- Product return and refund assistance
-- Shipping and delivery inquiries
-- Order cancellation assistance
-- Context-aware customer support
-- Tool-assisted query resolution
+Set `GEMINI_API_KEY` in the environment or use the Git-ignored
+`nexora-local.properties` file in the project root. When launched from this
+directory the app also reads `src/main/resources/application-local.properties`
+for existing settings, including `user.password`. Neither file ships in the JAR.
 
-## Getting Started
-
-Clone the repository:
-
-```bash
-git clone https://github.com/YashodhanGahlot/Nexora_AIAgent.git
-cd Nexora_AIAgent
+```properties
+GEMINI_API_KEY=your-gemini-key
 ```
 
-Configure the required API credentials using environment variables or a local Spring configuration file.
+For image generation on Apple Silicon, run the [local installer](scripts/setup-local-image.sh)
+once from the project root. It uses `uv` or bootstraps it with `python3 -m pip`.
+Allow about 8 GB of free space for the isolated Python runtime and model files.
 
-For policy tools, start the standalone Nexora MCP server in a separate terminal.
-If you built it in `~/NexoraMcpServer`, run
-
-```bash
-java -jar ~/NexoraMcpServer/target/nexora-mcp-server-1.0.0.jar
+```sh
+bash scripts/setup-local-image.sh
 ```
 
-From the chatbot directory, run
+For the three media services, start the standalone MCP server in a separate
+terminal with Java 21 and Maven. It lives outside this repository and the
+chatbot needs the version with the three media tools.
 
-```bash
+```sh
+cd ~/NexoraMcpServer
+mvn clean package
+java -jar target/nexora-mcp-server-1.0.0.jar
+```
+
+Start the app from the chatbot project directory with Java 21.
+
+```sh
 ./mvnw spring-boot:run
 ```
 
-The chatbot connects to `http://127.0.0.1:8081/mcp` when it first needs a tool.
-If the server is offline, the chatbot can still start. Policy questions receive
-a fallback message until the server is available. Start the server and retry
-the question without restarting the chatbot.
+Open [Nexora](http://localhost:8080/) and select a mode above the input.
+The chatbot uses `GEMINI_API_KEY` for chat and transcription. Set
+`SPRING_AI_GOOGLE_GENAI_CHAT_MODEL` or
+`GEMINI_TRANSCRIPTION_MODEL` to select different Gemini models.
 
-## Security
+Only the three media routes connect to MCP. They use `http://127.0.0.1:8081/mcp`
+by default. Set `NEXORA_MCP_URL` to a trusted server base URL without `/mcp`.
+If the server is down, media requests return HTTP 503 and chat remains available.
 
-Sensitive credentials are excluded from version control. Input and output guardrails provide additional validation throughout the AI response lifecycle.
+## Media API
 
-## Future Improvements
+| POST route | Request | Success response | MCP tool |
+| --- | --- | --- | --- |
+| `/api/text-to-image` | UTF-8 `text/plain` prompt, optional `style` query parameter | PNG or JPEG bytes | `prepare_image_prompt` |
+| `/api/voice-to-text` | `multipart/form-data`, field `file` | UTF-8 plain text | `detect_audio_type` |
+| `/api/text-to-pdf` | UTF-8 `text/plain` document | PDF attachment | `render_pdf` |
 
-- Advanced agentic workflows
-- Hybrid search and reranking
-- Conversation memory
-- AI observability and production tracing
-- Automated evaluation pipelines
-- Multi-agent orchestration
+```sh
+curl --fail 'http://localhost:8080/api/text-to-image?style=watercolor' \
+  -H 'Content-Type: text/plain;charset=UTF-8' --data 'A lake at dawn' -o lake.img
+curl --fail http://localhost:8080/api/voice-to-text -F 'file=@recording.wav'
+curl --fail http://localhost:8080/api/text-to-pdf \
+  -H 'Content-Type: text/plain;charset=UTF-8' --data-binary @notes.txt -o notes.pdf
+```
 
-## About the Project
+Use `response.blob()` for successful image and PDF responses, and
+`response.text()` for transcripts. When using `FormData`, let the browser set the
+multipart boundary. Check `response.ok` before reading or downloading a result.
 
-Nexora AI is an experimental project focused on exploring practical AI engineering, agentic systems, intelligent retrieval and backend architecture.
+- **Image** supports `auto` (default), `watercolor`, `illustration`, `photography`
+  and `pixel-art`. The MCP server prepares the prompt. The Mac generates a
+  768 × 768 PNG with [MFLUX](https://github.com/mflux-community/mflux) and
+  [4-bit Z-Image-Turbo](https://huggingface.co/filipstrand/Z-Image-Turbo-mflux-4bit).
+  The worker runs offline, processes one image at a time and releases GPU memory
+  on exit. Image requests never fall back to Gemini. A concurrent request returns
+  HTTP 429, an incomplete installation returns 503 and a 180-second timeout returns 504.
+  The default installation path is `~/.local/share/nexora/image`. Set
+  `NEXORA_IMAGE_HOME` to the same absolute path for setup and startup to relocate it.
+- **Transcribe** accepts WAV, MP3, FLAC, Ogg (Opus or Vorbis), M4A and WebM/Opus
+  recordings up to 10 MiB. The server checks up to 4 KiB of the header. Gemini
+  receives the complete recording. On localhost or HTTPS, browsers with Opus
+  recording support can record up to one minute. Press Send to submit the recording.
+- **PDF** sends the supplied text to the MCP server for in-memory A4 rendering
+  with line wrapping and pagination. No Gemini request is made. Unsupported
+  characters in the bundled Liberation Sans font can cause HTTP 422.
 
-The primary focus is not simply integrating an LLM, but engineering a reliable system around it.
+The existing local text guardrails apply to image prompts, PDF text and returned
+transcripts, including the 2,000-character limit. Audio is checked for format
+before transcription. The image path checks the prompt, uses a
+[local classifier](https://huggingface.co/Falconsai/nsfw_image_detection) to screen
+the generated pixels and validates the file signature. Screening can make mistakes.
+The chat review loop applies only to chat. Invalid inputs, oversized uploads,
+unusable content and upstream failures can return 400, 413, 422 and 502 respectively.
+
+## Text API
+
+Send UTF-8 plain text to `POST /api/chat`. Other request media types receive HTTP 415.
+
+```sh
+curl http://localhost:8080/api/chat \
+  -H 'Content-Type: text/plain;charset=UTF-8' \
+  -H 'Accept: text/plain' \
+  --data 'Write a haiku about rain.'
+```
+
+Clients can also request `text/event-stream` to receive the final reply as one event.
+
+## Conversation memory
+
+Use **New chat** to start a separate conversation. The history menu opens saved
+chats. Refreshing the tab restores its selected chat. The app stores the text in
+PostgreSQL and remembers only the active ID in browser session storage.
+
+| Request | Result |
+| --- | --- |
+| `POST /api/chat` without a conversation ID | Starts a chat on the first approved answer and returns `X-Conversation-Id` |
+| `POST /api/chat` with `X-Conversation-Id` | Continues the selected chat with its summary and recent exchanges |
+| `GET /api/conversations` | Lists the browser's 50 most recently updated conversations with IDs, titles and timestamps |
+| `GET /api/conversations/{id}` | Returns up to 25 exchanges in chronological order. Pass `?beforeTurn=26` to fetch earlier exchanges |
+
+API clients must keep the `nexora_owner` cookie across requests. This HttpOnly
+cookie scopes access to the browser for 30 days. The database stores its hash.
+Anyone using the same browser profile can access that history. Clearing the
+cookie disconnects the browser from the saved rows, which remain in PostgreSQL.
+Another browser's ID returns HTTP 404. Concurrent writes to an outdated
+conversation return HTTP 409. Reload the chat before retrying.
+
+`Conversation` stores each approved exchange, including message UUIDs and UTC
+timestamps. `ConversationSummary` holds the conversation UUID, timestamps, title,
+and progress of the rolling summary. Blocked prompts, rejected drafts, feedback,
+fallbacks, and media files are excluded.
+
+Every four approved exchanges, `ConversationSummarizer` asks the chat model to
+merge that batch into a summary of up to 1,200 characters. The next request and
+its reviews use the summary and up to four recent exchanges. Assistant messages
+are limited to 2,500 characters each in model context. The complete approved
+transcript stays available in history. A failed or unsafe summary leaves the prior
+summary intact and the next approved exchange retries that batch.
+
+## Guardrails and review
+
+1. `SecurityAdvisor` checks the prompt locally before calling Gemini. Input checks
+   cover blank or repetitive text, the 2,000-character limit, control characters,
+   payment details, credentials and common prompt injection patterns.
+2. Gemini drafts a reply. The server collects the full draft so output checks
+   can detect secrets split across chunks. Drafts stay off the client.
+3. `ResponseEvaluator` uses the same Gemini model to check the reply against the
+   prompt and confidentiality rules. It can request up to two rewrites. Each
+   revision goes through the same checks. Sensitive feedback is blocked before reuse.
+4. The client receives an approved reply, a local refusal or a fallback if review
+   fails or times out. Model review cannot independently verify facts.
+
+An approved first draft uses two model calls. Each rewrite and review adds two more.
+Updating a summary adds one model call.
+Console events under `ChatTrace` show request IDs, timing, model calls, token usage
+and review outcomes. These events omit prompts, replies and feedback.
+
+## Tests
+
+```sh
+./mvnw clean verify
+```
+
+Tests use H2 by default and simulate Gemini and MCP responses. To test with
+PostgreSQL, set `NEXORA_TEST_DB_URL`, `NEXORA_TEST_DB_USER`, and
+`NEXORA_TEST_DB_PASSWORD` for a disposable test database. Run `mvn test` in the
+standalone server directory to exercise the tools over a local MCP connection.
 
 ---
 

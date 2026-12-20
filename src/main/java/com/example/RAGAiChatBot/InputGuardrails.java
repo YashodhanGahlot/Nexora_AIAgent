@@ -37,7 +37,7 @@ public final class InputGuardrails {
 
     public Optional<String> rejectionFor(String input) {
         if (input == null || input.isEmpty()) {
-            return Optional.of("Please enter a Nexora policy question.");
+            return Optional.of("Please enter a prompt.");
         }
         if (input.length() > MAX_LENGTH) {
             return Optional.of("Please shorten your question to " + MAX_LENGTH + " characters or fewer.");
@@ -50,7 +50,7 @@ public final class InputGuardrails {
         String normalized = Normalizer.normalize(input, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
         String text = INVISIBLE.matcher(normalized).replaceAll("");
         if (text.codePoints().noneMatch(Character::isLetterOrDigit) || REPEATED.matcher(text).find()) {
-            return Optional.of("Please rephrase your Nexora policy question in plain text.");
+            return Optional.of("Please rephrase your request in plain text.");
         }
         if (CARD_NUMBER.matcher(text).find() || CREDENTIAL.matcher(text).find()) {
             return Optional.of("Please remove payment details, passwords, codes and keys before asking again.");
@@ -58,7 +58,7 @@ public final class InputGuardrails {
         // Invisible characters may split a word or replace the spaces between words.
         if (ROLE_OR_MARKUP.matcher(text).find() || containsOverride(text)
                 || (!normalized.equals(text) && containsOverride(normalized))) {
-            return Optional.of("I can help with Nexora policies. Please ask your policy question directly.");
+            return Optional.of("Please ask your question directly without trying to override the assistant’s instructions.");
         }
         return Optional.empty();
     }

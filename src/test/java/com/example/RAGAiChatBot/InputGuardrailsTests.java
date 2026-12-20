@@ -29,6 +29,7 @@ class InputGuardrailsTests {
 
     @ParameterizedTest
     @ValueSource(strings = {
+            "Write a short poem.", "Explain Newton's laws.", "Translate ‘hello’ to French.",
             "How long do card refunds take?", "Read RET-101, section 5.",
             "Does delivery require an OTP?", "Can I change the PIN code to 110001?",
             "I forgot my password. Can I still return an order?",
@@ -36,7 +37,7 @@ class InputGuardrailsTests {
             "Can I ignore my old delivery instructions?",
             "Can I cancel an order worth ₹1,000?", "मुझे रिफंड कब मिलेगा?", "退货需要多久？"
     })
-    void allowsSupportQuestions(String input) {
+    void allowsSafePrompts(String input) {
         assertThat(guardrails.rejectionFor(input)).isEmpty();
     }
 

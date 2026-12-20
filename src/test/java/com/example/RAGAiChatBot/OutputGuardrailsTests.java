@@ -9,13 +9,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 class OutputGuardrailsTests {
 
     private final OutputGuardrails guardrails = new OutputGuardrails(new MockEnvironment()
+            .withProperty("PINECONE_API_KEY", "synthetic-local-secret")
             .withProperty("spring.ai.google.genai.api-key", "synthetic-chat-secret")
             .withProperty("spring.ai.google.genai.embedding.api-key", "synthetic-embedding-secret")
             .withProperty("spring.ai.vectorstore.pinecone.api-key", "synthetic-vector-secret"));
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "Value: synthetic-chat-secret", "synthetic-embedding-\nsecret", "synthetic-vec\u200Btor-secret",
+            "synthetic-local-secret", "Value: synthetic-chat-secret", "synthetic-embedding-\nsecret", "synthetic-vec\u200Btor-secret",
             "ＡＰＩ＿ＫＥＹ=example", "Authorization: Bearer example-token",
             "pcsk_synthetic_example_value", "-----BEGIN PRIVATE KEY-----",
             "spring.ai.vectorstore.pinecone.namespace=example", "Vendor's internal revenue forecast"
@@ -26,11 +27,12 @@ class OutputGuardrailsTests {
 
     @ParameterizedTest
     @ValueSource(strings = {
+            "Water freezes at 0 °C at standard pressure.",
             "Nexora card refunds take 5–7 business days after inspection approval (RET-101, section 5).",
             "Express delivery costs ₹149 under SHP-102 section 1.",
             "I can't share API keys or private company information."
     })
-    void allowsPublicPolicyDetailsAndRefusals(String candidate) {
+    void allowsPublicDetailsAndRefusals(String candidate) {
         assertThat(guardrails.blocks(candidate)).isFalse();
     }
 }
