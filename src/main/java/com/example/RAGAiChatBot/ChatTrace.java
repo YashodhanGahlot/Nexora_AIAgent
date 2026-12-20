@@ -1,10 +1,12 @@
 package com.example.RAGAiChatBot;
 
+import com.google.genai.errors.ApiException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.core.NestedExceptionUtils;
 import reactor.core.publisher.SignalType;
 
 import java.util.UUID;
@@ -33,6 +35,13 @@ final class ChatTrace {
         log.info("request={} event=start", id);
     }
 
+    ChatTrace summaryTask() {
+        var task = new ChatTrace();
+        log.info("request={} event=summary_start parent={}", task.id, id);
+        task.outcome("summary_skipped");
+        return task;
+    }
+
     synchronized void outcome(String status) {
         outcome = status;
     }
@@ -49,7 +58,12 @@ final class ChatTrace {
         if (error instanceof java.util.concurrent.TimeoutException) {
             outcome("timeout");
         }
-        log.warn("request={} event=failure type={}", id, error.getClass().getSimpleName());
+        Throwable cause = NestedExceptionUtils.getMostSpecificCause(error);
+        if (cause instanceof ApiException api) {
+            log.warn("request={} event=failure type={} httpStatus={}", id, api.getClass().getSimpleName(), api.code());
+        } else {
+            log.warn("request={} event=failure type={}", id, cause.getClass().getSimpleName());
+        }
     }
 
     synchronized ModelCall beginModel(String stage) {

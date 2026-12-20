@@ -1,13 +1,19 @@
 package com.example.RAGAiChatBot;
 
+import jakarta.annotation.PreDestroy;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 class ConversationSummarizer {
@@ -26,6 +32,8 @@ class ConversationSummarizer {
     private final ConversationSummaryRepository summaries;
     private final InputGuardrails input;
     private final OutputGuardrails output;
+    private final Scheduler workers = Schedulers.newBoundedElastic(2, 8, "conversation-summary");
+    private final Set<UUID> pending = ConcurrentHashMap.newKeySet();
 
     ConversationSummarizer(ChatClient.Builder builder, ConversationMemory memory,
                            ConversationSummaryRepository summaries, InputGuardrails input, OutputGuardrails output) {
@@ -36,25 +44,39 @@ class ConversationSummarizer {
         this.output = output;
     }
 
-    Mono<Void> refresh(ConversationSummary thread, ChatTrace trace) {
-        int through = thread.getSummarizedThrough() + BATCH;
-        if (thread.getTurnCount() < through) return Mono.empty();
+    void refresh(ConversationSummary thread, ChatTrace parent) {
+        UUID id = thread.getId();
+        int previous = thread.getSummarizedThrough();
+        int through = previous + BATCH;
+        if (thread.getTurnCount() < through || !pending.add(id)) return;
 
-        return Mono.fromCallable(() -> {
-            var history = memory.context(thread, thread.getSummarizedThrough() + 1, through);
+        // The exchange has committed. A slow, failed or queued summary must not delay the reply.
+        String owner = thread.ownerHash();
+        var trace = parent.summaryTask();
+        Mono.fromCallable(() -> {
+            var history = memory.summaryBatch(id, owner, previous, through);
+            if (history == null) return null;
             var data = new UserMessage(json.writeValueAsString(history));
             return trace.call("summary", client.prompt().system(INSTRUCTIONS).messages(data));
-        }).subscribeOn(Schedulers.boundedElastic())
+        }).subscribeOn(workers)
                 .timeout(Duration.ofSeconds(12))
                 .filter(text -> text.length() <= 1200 && input.rejectionFor(text).isEmpty() && !output.blocks(text))
-                .doOnNext(text -> {
-                    thread.summarize(text, through);
-                    summaries.save(thread);
+                .map(text -> summaries.updateSummary(id, owner, previous, through, text, Instant.now()))
+                .doFinally(signal -> {
+                    pending.remove(id);
+                    trace.finish(signal);
                 })
-                .onErrorResume(error -> {
-                    // The exchange is already committed. Keep the old watermark and retry on the next turn.
-                    trace.summaryFailure(error);
-                    return Mono.empty();
-                }).then();
+                .subscribe(count -> {
+                    if (count == 1) trace.outcome("summarized");
+                }, trace::summaryFailure);
+    }
+
+    boolean isPending(UUID id) {
+        return pending.contains(id);
+    }
+
+    @PreDestroy
+    void shutdown() {
+        workers.dispose();
     }
 }

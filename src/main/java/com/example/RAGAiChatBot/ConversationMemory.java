@@ -13,6 +13,7 @@ import java.util.UUID;
 class ConversationMemory {
 
     record Listing(UUID id, String title, Instant createdAt, Instant updatedAt) {}
+    record Snapshot(ConversationSummary thread, Context history) {}
     record Context(String summary, List<Exchange> exchanges) {}
     record Exchange(String sentAt, String user, String answeredAt, String assistant) {}
 
@@ -30,8 +31,7 @@ class ConversationMemory {
     }
 
     List<Listing> list(String owner) {
-        return summaries.findTop50ByOwnerHashOrderByUpdatedAtDesc(owner).stream()
-                .map(s -> new Listing(s.getId(), s.getTitle(), s.getCreatedAt(), s.getUpdatedAt())).toList();
+        return summaries.findTop50ByOwnerHashOrderByUpdatedAtDesc(owner);
     }
 
     List<Conversation> history(String owner, UUID id, int before) {
@@ -40,19 +40,25 @@ class ConversationMemory {
         return conversations.findByThreadAndTurnNumberBetweenOrderByTurnNumber(thread, last - 24, last);
     }
 
-    Context recent(ConversationSummary thread) {
-        int last = thread.getTurnCount();
-        if (last == 0) return new Context("", List.of());
-        // Include the last exchange even if it was just summarized. Bound retries after a failed summary.
-        int first = Math.max(last - 3, Math.min(last, thread.getSummarizedThrough() + 1));
-        return context(thread, first, last);
+    Snapshot recent(String owner, UUID id, String question, Instant sent) {
+        if (id == null) {
+            return new Snapshot(new ConversationSummary(owner, question, sent), new Context("", List.of()));
+        }
+        // Fetch both from one owner-scoped database snapshot, before calling either model.
+        var turns = conversations.recent(id, owner);
+        if (turns.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        return new Snapshot(turns.getFirst().thread(), context(turns));
     }
 
-    Context context(ConversationSummary thread, int first, int last) {
-        var exchanges = conversations.findByThreadAndTurnNumberBetweenOrderByTurnNumber(thread, first, last)
-                .stream().map(c -> new Exchange(c.getSentAt().toString(), c.getUserMessage(),
-                        c.getAnsweredAt().toString(), excerpt(c.getAssistantMessage()))).toList();
-        return new Context(thread.getSummary(), exchanges);
+    Context summaryBatch(UUID id, String owner, int previous, int through) {
+        var turns = conversations.summaryBatch(id, owner, previous, through);
+        return turns.size() == through - previous ? context(turns) : null;
+    }
+
+    private Context context(List<Conversation> turns) {
+        var exchanges = turns.stream().map(c -> new Exchange(c.getSentAt().toString(), c.getUserMessage(),
+                c.getAnsweredAt().toString(), excerpt(c.getAssistantMessage()))).toList();
+        return new Context(turns.getFirst().thread().getSummary(), exchanges);
     }
 
     private String excerpt(String answer) {

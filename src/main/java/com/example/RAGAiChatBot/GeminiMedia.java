@@ -1,6 +1,7 @@
 package com.example.RAGAiChatBot;
 
 import com.google.genai.Client;
+import com.google.genai.errors.ApiException;
 import com.google.genai.types.Content;
 import com.google.genai.types.FinishReason;
 import com.google.genai.types.GenerateContentConfig;
@@ -60,6 +61,10 @@ class GeminiMedia {
             throw e;
         } catch (RuntimeException e) {
             log.warn("event=media_failure modality=TEXT type={}", e.getClass().getSimpleName());
+            if (e instanceof ApiException api && api.code() == 429) {
+                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                        "Transcription is rate limited. Please try again later.");
+            }
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Media generation failed. Please retry.");
         }
     }

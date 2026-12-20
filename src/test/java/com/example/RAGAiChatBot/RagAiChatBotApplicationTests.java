@@ -1,5 +1,6 @@
 package com.example.RAGAiChatBot;
 
+import com.google.genai.Client;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -32,6 +33,12 @@ class RagAiChatBotApplicationTests {
 
     @Autowired
     SecurityAdvisor securityAdvisor;
+
+    @Test
+    void sharedClientUsesTheConfiguredTestCredential(@Autowired Client client) {
+        // Compare as a boolean so an unexpected credential can never appear in failure output.
+        assertThat("test-gemini-key".equals(client.apiKey())).isTrue();
+    }
 
     @BeforeEach
     void preventExternalCalls() {

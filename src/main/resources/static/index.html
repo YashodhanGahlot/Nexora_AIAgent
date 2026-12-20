@@ -34,11 +34,11 @@
       margin: 0;
       height: 100dvh;
       display: flex;
-      flex-direction: column;
       background: var(--page);
       color: var(--text);
       font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
     }
+    .workspace { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 
     button, input, textarea, select { color: inherit; font: inherit; }
     button {
@@ -81,8 +81,9 @@
       letter-spacing: 0;
       color: var(--muted);
     }
-    #theme { width: 38px; height: 38px; border-radius: 50%; }
-    #theme:hover { background: var(--border); }
+    #theme, #historyToggle, #closeHistory { width: 38px; height: 38px; flex: none; border-radius: 10px; }
+    #theme { border-radius: 50%; }
+    #theme:hover, #historyToggle:hover, #closeHistory:hover { background: var(--border); }
     #reset {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -93,7 +94,61 @@
       box-shadow: var(--shadow);
     }
     #reset .icon { width: 17px; }
-    #history { width: clamp(86px, 19vw, 205px); text-overflow: ellipsis; }
+    #historyPanel {
+      position: static;
+      flex: none;
+      width: clamp(260px, 22vw, 312px);
+      height: 100%;
+      max-height: none;
+      padding: 0;
+      margin: 0;
+      border: 0;
+      border-right: 1px solid var(--border);
+      color: var(--text);
+      background: var(--surface);
+    }
+    #historyPanel[open] { display: flex; flex-direction: column; }
+    #historyPanel:modal {
+      position: fixed;
+      inset: 0 auto 0 0;
+      width: min(328px, 88vw);
+      box-shadow: 12px 0 48px #0002;
+    }
+    #historyPanel::backdrop { background: #14100c66; }
+    #historyPanel:not(:modal) #closeHistory { display: none; }
+    #historyPanel h2 {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: none;
+      height: 78px;
+      padding: 0 20px;
+      margin: 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 17px;
+      letter-spacing: -.03em;
+    }
+    #historyPanel h2 > .icon, #historyToggle[aria-expanded=true] { color: var(--accent); }
+    #closeHistory { margin-left: auto; }
+    #historyState { margin: 28px 22px; color: var(--muted); font-size: 14px; }
+    #history { overflow-y: auto; overscroll-behavior: contain; padding: 12px; }
+    #history button {
+      width: 100%;
+      justify-content: flex-start;
+      text-align: left;
+      gap: 12px;
+      padding: 11px 12px;
+      margin-bottom: 3px;
+      border-radius: 12px;
+      font-size: 14px;
+    }
+    #history button:hover { background: var(--page); }
+    #history button[aria-current] { background: var(--haze); }
+    #history .icon { width: 17px; color: var(--muted); }
+    #history [aria-current] .icon { color: var(--accent); }
+    #history span { min-width: 0; }
+    #history strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+    #history time { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
     #earlier { margin: 0 auto 18px; font-size: 14px; color: var(--muted); }
 
     main, footer { width: min(800px, 100% - 40px); margin-inline: auto; }
@@ -201,8 +256,17 @@
     #modes button[aria-pressed=true] { background: var(--text); border-color: var(--text); color: var(--page); }
     #modes button:enabled:hover { border-color: var(--accent); }
     #recording { font-size: 14px; }
-    #record { padding: 8px; margin-right: 6px; font-size: 13px; font-weight: 600; }
-    #record[aria-pressed=true] { color: var(--accent); }
+    #record, #cancelRecording {
+      flex: none;
+      width: 40px;
+      height: 40px;
+      margin-right: 5px;
+      border-radius: 50%;
+      color: var(--muted);
+    }
+    #record:hover, #cancelRecording:hover { background: var(--border); color: var(--text); }
+    #record[aria-pressed=true] { background: var(--haze); color: var(--accent); }
+    #record[aria-pressed=true] .mic, #record[aria-pressed=false] .stop { display: none; }
     input::file-selector-button { margin-right: 10px; color: var(--text); }
     .bot a { color: var(--text); min-width: 0; text-underline-offset: 4px; }
     .bot img { display: block; max-width: min(420px, 100%); border-radius: 16px; margin-bottom: 8px; }
@@ -219,6 +283,7 @@
 
     @media (max-width: 780px) {
       header { padding: 13px 18px; gap: 8px; }
+      #historyPanel h2 { height: 66px; }
       .brand span { display: none; }
       .brand { font-size: 21px; gap: 7px; }
       #reset { padding: 8px 12px; }
@@ -258,16 +323,38 @@
   </style>
 </head>
 <body>
+<dialog id="historyPanel" aria-labelledby="historyTitle">
+  <h2 id="historyTitle">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2"/></svg>
+    Chat history
+    <button id="closeHistory" type="button" aria-label="Close chat history">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
+    </button>
+  </h2>
+  <p id="historyState" role="status">Loading chats…</p>
+  <nav id="history" aria-label="Saved chats"></nav>
+  <template id="historyItem">
+    <button type="button">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-5 4Z"/></svg>
+      <span><strong></strong><time></time></span>
+    </button>
+  </template>
+</dialog>
+
+<div class="workspace">
 <header>
+  <button id="historyToggle" type="button" aria-controls="historyPanel" aria-expanded="false"
+          aria-label="Open chat history" title="Open chat history">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="2.5" y="3.5" width="19" height="17" rx="3"/><path d="M9 4v16"/>
+    </svg>
+  </button>
   <div class="brand">
     <svg width="32" height="32" viewBox="0 0 32 32" fill="var(--accent)" aria-hidden="true">
       <path d="M1 28V8a5 5 0 0 1 9-3l12 15V4h9v20a5 5 0 0 1-9 3L10 12v16Z"/>
     </svg>
     Nexora<span>AI Assistant</span>
   </div>
-  <select id="history" aria-label="Open a saved chat" hidden>
-    <option value="">History</option>
-  </select>
   <button id="theme" type="button" aria-label="Dark mode" aria-pressed="false" title="Toggle theme">
     <svg class="icon moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg>
     <svg class="icon sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>
@@ -364,21 +451,38 @@
   <form id="chatForm">
     <textarea id="userInput" rows="1" aria-label="Prompt" placeholder="Message Nexora…" autocomplete="off" required></textarea>
     <input id="recording" type="file" aria-label="Audio recording" accept=".wav,.mp3,.ogg,.flac,.webm,.m4a" hidden disabled required>
-    <button id="record" type="button" aria-pressed="false" hidden>Record</button>
+    <button id="cancelRecording" type="button" aria-label="Discard recording" title="Discard recording" hidden>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+    </button>
+    <button id="record" type="button" aria-pressed="false" aria-label="Dictate message" title="Dictate message" hidden>
+      <svg class="icon mic" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8"/>
+      </svg>
+      <svg class="icon stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>
+    </button>
     <button id="sendButton" type="submit" aria-label="Send prompt">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
     </button>
   </form>
   <p role="status">Chat history is saved on the server for this browser. Check important details.</p>
 </footer>
+</div>
 
-<script>
+<script type="module">
+  import { readChatStream } from "./chat-stream.js";
+
   const scrollArea = document.getElementById("scroll");
   const chatBox = document.getElementById("chatBox");
   const questions = document.getElementById("questions");
   const suggest = document.getElementById("suggest");
   const reset = document.getElementById("reset");
-  const historyPicker = document.getElementById("history");
+  const historyPanel = document.getElementById("historyPanel");
+  const historyToggle = document.getElementById("historyToggle");
+  const historyList = document.getElementById("history");
+  const historyItem = document.getElementById("historyItem");
+  const historyState = document.getElementById("historyState");
+  const historyDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const compact = window.matchMedia("(max-width: 980px)");
   const earlier = document.getElementById("earlier");
   let conversationId = "";
   let firstTurn = 1;
@@ -389,6 +493,7 @@
   const form = document.getElementById("chatForm");
   const recording = document.getElementById("recording");
   const record = document.getElementById("record");
+  const cancelRecording = document.getElementById("cancelRecording");
   const audioType = navigator.mediaDevices?.getUserMedia && window.MediaRecorder &&
     ["audio/webm;codecs=opus", "audio/ogg;codecs=opus"].find(type => MediaRecorder.isTypeSupported(type));
   const style = document.getElementById("style");
@@ -400,7 +505,7 @@
   const services = {
     chat: ["How can I help you today?", "Try a prompt below or write your own.", "Message Nexora…"],
     "text-to-image": ["What should I draw?", "Describe a scene and choose an image style.", "Describe your image…"],
-    "voice-to-text": ["Transcribe a recording", "Choose a short audio file up to 10 MB.", ""],
+    "voice-to-text": ["Transcribe a recording", "Choose an audio file to turn into an editable chat message.", ""],
     "text-to-pdf": ["Create a PDF", "Paste your text. Line breaks are preserved.", "Enter the text for your PDF…"]
   };
   let mode = "chat";
@@ -411,44 +516,88 @@
     const isVoice = mode === "voice-to-text";
     input.hidden = input.disabled = isVoice;
     recording.hidden = recording.disabled = !isVoice;
-    record.hidden = !isVoice || !audioType;
+    record.hidden = !audioType || !(mode === "chat" || isVoice);
     style.hidden = mode !== "text-to-image";
     const chatting = scrollArea.classList.contains("chatting");
     showQuestions(mode === "chat" && !chatting);
     suggest.hidden = mode !== "chat" || !chatting;
     [heading.textContent, intro.textContent, input.placeholder] = services[mode];
     send.setAttribute("aria-label", mode === "chat" ? "Send prompt" : heading.textContent);
-    hint.textContent = isVoice ? "Audio is sent to Gemini for transcription. Limit 10 MB."
+    hint.textContent = isVoice ? "Transcribe up to 10 MB with Gemini. Review the text before sending it to chat."
       : mode === "text-to-image" ? "Images are generated locally on this Mac. The first image may take a little longer."
       : mode === "text-to-pdf" ? "Up to 2,000 characters. Press Enter for a new line." : defaultHint;
   }
 
   for (const button of modes) button.onclick = () => selectMode(button.value);
+  selectMode("chat");
 
   function setBusy(busy) {
     send.disabled = reset.disabled = style.disabled = record.disabled = busy;
-    historyPicker.disabled = earlier.disabled = busy;
+    recording.disabled = busy || mode !== "voice-to-text";
+    historyList.inert = earlier.disabled = busy;
     for (const button of modes) button.disabled = busy;
   }
 
-  let recorder;
-  record.onclick = async () => {
-    if (recorder) {
-      record.disabled = true;
-      recorder.stop();
+  async function transcribe(file) {
+    if (!file?.size || file.size > 10 * 1024 * 1024) {
+      hint.textContent = file?.size ? "Choose a recording up to 10 MB." : "No audio captured. Try again.";
+      setBusy(false);
       return;
     }
     setBusy(true);
-    recording.disabled = true;
+    hint.textContent = "Transcribing with Gemini…";
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const response = await fetch("/api/voice-to-text", { method: "POST", body });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        hint.textContent = response.status === 413 ? "Choose a recording up to 10 MB."
+          : error.error || "Could not transcribe the audio. Try again.";
+        return;
+      }
+      const transcript = (await response.text()).trim();
+      if (!transcript) {
+        hint.textContent = "No speech detected. Please try again.";
+        return;
+      }
+      // Dictation updates the current draft. Only a later Send creates a chat turn.
+      if (mode !== "chat") selectMode("chat");
+      recording.value = "";
+      input.value += (input.value && !/\s$/.test(input.value) ? " " : "") + transcript;
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      input.scrollTop = input.scrollHeight;
+      hint.textContent = "Review your message, then press Send.";
+    } catch {
+      hint.textContent = "Could not reach the transcription service. Try again.";
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  let recorder;
+
+  function stopRecording() {
+    if (recorder?.state !== "recording") return;
+    record.disabled = true;
+    recorder.stop();
+  }
+
+  record.onclick = async () => {
+    if (recorder) return stopRecording();
+    setBusy(true);
+    hint.textContent = "Waiting for microphone access…";
     let stream, timer;
     function release() {
       clearTimeout(timer);
       stream?.getTracks().forEach(track => track.stop());
       recorder = null;
-      record.textContent = "Record";
+      cancelRecording.onclick = null;
+      cancelRecording.hidden = true;
+      record.title = "Dictate message";
+      record.setAttribute("aria-label", record.title);
       record.setAttribute("aria-pressed", false);
-      recording.disabled = false;
-      setBusy(false);
     }
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -458,25 +607,32 @@
       recorder.onerror = () => {
         recorder.onstop = null;
         release();
+        setBusy(false);
         hint.textContent = "Recording failed. Try uploading an audio file.";
+      };
+      cancelRecording.onclick = () => {
+        recorder.ondataavailable = recorder.onerror = recorder.onstop = null;
+        stopRecording();
+        release();
+        setBusy(false);
+        hint.textContent = "Recording discarded.";
       };
       recorder.onstop = () => {
         release();
         const ext = audioType.includes("ogg") ? "ogg" : "webm";
-        const file = new File(chunks, "recording." + ext, { type: audioType });
-        const selection = new DataTransfer();
-        selection.items.add(file);
-        recording.files = selection.files;
-        hint.textContent = "Recording ready. Press Send to transcribe with Gemini.";
+        transcribe(new File(chunks, "recording." + ext, { type: audioType }));
       };
       recorder.start();
-      timer = setTimeout(() => recorder.stop(), 60000);
-      record.textContent = "Stop";
+      timer = setTimeout(stopRecording, 60000);
+      cancelRecording.hidden = false;
+      record.title = "Stop and transcribe";
+      record.setAttribute("aria-label", record.title);
       record.setAttribute("aria-pressed", true);
       record.disabled = false;
-      hint.textContent = "Recording for up to one minute. Press Stop when finished.";
+      hint.textContent = "Recording for up to one minute. Stop to transcribe with Gemini, or discard with ×.";
     } catch {
       release();
+      setBusy(false);
       hint.textContent = "Microphone unavailable. Check permissions or upload an audio file.";
     }
   };
@@ -499,9 +655,44 @@
     }
   };
 
+  function showHistory(open) {
+    if (open) {
+      if (compact.matches) historyPanel.showModal();
+      else historyPanel.show();
+    } else {
+      historyPanel.close();
+    }
+    historyToggle.setAttribute("aria-expanded", open);
+    historyToggle.title = open ? "Close chat history" : "Open chat history";
+    historyToggle.setAttribute("aria-label", historyToggle.title);
+  }
+
+  historyToggle.onclick = () => showHistory(!historyPanel.open);
+  document.getElementById("closeHistory").onclick = () => showHistory(false);
+  historyPanel.oncancel = event => {
+    event.preventDefault();
+    showHistory(false);
+  };
+  historyPanel.onclick = event => {
+    if (event.target === historyPanel && compact.matches && event.clientX >= historyPanel.getBoundingClientRect().right) {
+      showHistory(false);
+    }
+  };
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && historyPanel.open) {
+      event.preventDefault();
+      showHistory(false);
+      historyToggle.focus();
+    }
+  });
+  compact.onchange = () => showHistory(false);
+
   function selectConversation(id) {
     conversationId = id;
-    historyPicker.value = id;
+    for (const button of historyList.children) {
+      if (button.value === id) button.setAttribute("aria-current", "true");
+      else button.removeAttribute("aria-current");
+    }
     if (id) sessionStorage.setItem("nexora.chat", id);
     else sessionStorage.removeItem("nexora.chat");
   }
@@ -557,28 +748,32 @@
       earlier.hidden = firstTurn <= 1;
       scrollArea.scrollTop = older ? scrollArea.scrollHeight - height : scrollArea.scrollHeight;
     } catch {
-      historyPicker.value = conversationId;
       hint.textContent = "Could not open that chat. Refresh to try again.";
     } finally {
       setBusy(false);
     }
   }
 
-  historyPicker.onchange = () => historyPicker.value ? openChat(historyPicker.value) : reset.click();
   earlier.onclick = () => openChat(conversationId, true);
 
   function rememberChat(id, title, date) {
-    for (const option of historyPicker.options) {
-      if (option.value === id) {
-        title = option.title;
-        option.remove();
-        break;
-      }
+    let button = Array.from(historyList.children).find(item => item.value === id);
+    if (!button) {
+      button = historyItem.content.firstElementChild.cloneNode(true);
+      button.value = id;
+      button.title = Array.from(title).slice(0, 64).join("");
+      button.querySelector("strong").textContent = button.title;
+      button.onclick = () => {
+        if (compact.matches) showHistory(false);
+        if (id !== conversationId) openChat(id);
+      };
     }
-    const option = new Option(title.slice(0, 64) + " · " + new Date(date).toLocaleDateString(), id);
-    option.title = title.slice(0, 64);
-    historyPicker.add(option, 1);
-    historyPicker.hidden = false;
+    const time = button.querySelector("time");
+    const updated = new Date(date);
+    time.dateTime = updated.toISOString();
+    time.textContent = historyDate.format(updated);
+    historyList.prepend(button);
+    historyState.hidden = true;
   }
 
   async function loadChats() {
@@ -588,10 +783,11 @@
       if (!response.ok) throw new Error();
       const chats = await response.json();
       for (const chat of chats.reverse()) rememberChat(chat.id, chat.title, chat.updatedAt);
+      if (!chats.length) historyState.textContent = "Your saved chats will appear here.";
       const id = sessionStorage.getItem("nexora.chat");
       if (chats.some(chat => chat.id === id)) await openChat(id);
     } catch {
-      hint.textContent = "Chat history is unavailable. Refresh to try again.";
+      historyState.textContent = hint.textContent = "Chat history is unavailable. Refresh to try again.";
     } finally {
       setBusy(false);
     }
@@ -613,37 +809,30 @@
 
   async function ask(query) {
     if (!query || send.disabled) return;
-    const voice = mode === "voice-to-text";
     const image = mode === "text-to-image";
     const pdf = mode === "text-to-pdf";
     const path = "/api/" + mode + (image ? "?style=" + encodeURIComponent(style.value) : "");
-    const options = { method: "POST" };
-    if (voice) {
-      options.body = new FormData();
-      options.body.append("file", query);
-    } else {
-      options.headers = { "Content-Type": "text/plain;charset=UTF-8" };
-      if (mode === "chat") {
-        options.headers.Accept = "text/plain";
-        if (conversationId) options.headers["X-Conversation-Id"] = conversationId;
-      }
-      options.body = query;
+    const headers = { "Content-Type": "text/plain;charset=UTF-8" };
+    if (mode === "chat") {
+      headers.Accept = "text/event-stream";
+      if (conversationId) headers["X-Conversation-Id"] = conversationId;
+      hint.textContent = defaultHint;
     }
 
     setBusy(true);
     scrollArea.classList.add("chatting");
     showQuestions(false);
     suggest.hidden = true;
-    addMessage(voice ? query.name : query, "user");
+    addMessage(query, "user");
     const reply = addMessage(image ? "Creating your image locally…" : "Working on your request…", "bot pending");
+    reply.setAttribute("aria-busy", "true");
     scrollArea.scrollTop = scrollArea.scrollHeight;
 
     try {
-      const response = await fetch(path, options);
+      const response = await fetch(path, { method: "POST", headers, body: query });
       if (!response.ok) {
         const error = await response.json().catch(() => ({}));
-        reply.textContent = response.status === 413 ? "Choose a recording up to 10 MB."
-          : mode === "chat" && response.status === 409 ? "This chat changed in another tab. Refresh and try again."
+        reply.textContent = mode === "chat" && response.status === 409 ? "This chat changed in another tab. Refresh and try again."
           : mode === "chat" && response.status === 404 ? "This chat is unavailable. Start a new chat."
           : error.error || "Could not complete your request. Please try again.";
         return;
@@ -655,23 +844,37 @@
         }
         showDownload(reply, blob, image);
       } else {
-        const text = await response.text();
-        if (!text.trim()) throw new Error("Empty reply");
-        reply.textContent = text;
-        const id = response.headers.get("X-Conversation-Id");
-        if (mode === "chat" && id) {
+        const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+        const output = document.createTextNode("");
+        const id = await readChatStream(response, status => reply.textContent = status, async (text, first) => {
+          const follow = scrollArea.scrollHeight - scrollArea.scrollTop - scrollArea.clientHeight < 60;
+          if (first) {
+            reply.classList.remove("pending");
+            reply.replaceChildren(output);
+          }
+          output.appendData(text);
+          if (follow) scrollArea.scrollTop = scrollArea.scrollHeight;
+          // Let the browser paint even when several events arrive in a single read.
+          if (!document.hidden && !reducedMotion.matches) await new Promise(requestAnimationFrame);
+        });
+        if (id) {
           rememberChat(id, query, Date.now());
           selectConversation(id);
+          historyList.scrollTop = 0;
         }
       }
     } catch {
-      reply.textContent = "Something went wrong. Please try again.";
+      reply.textContent = mode === "chat" ? "The reply was interrupted. Check your chat history or try again."
+        : "Something went wrong. Please try again.";
     } finally {
+      reply.removeAttribute("aria-busy");
       reply.classList.remove("pending");
       setBusy(false);
       suggest.hidden = mode !== "chat";
-      reply.scrollIntoView({ block: reply.offsetHeight > scrollArea.clientHeight ? "start" : "nearest" });
-      if (!voice && window.matchMedia("(pointer: fine)").matches) input.focus();
+      if (image || pdf) {
+        reply.scrollIntoView({ block: reply.offsetHeight > scrollArea.clientHeight ? "start" : "nearest" });
+      }
+      if (window.matchMedia("(pointer: fine)").matches) input.focus();
     }
   }
 
@@ -690,7 +893,7 @@
     event.preventDefault();
     if (send.disabled) return;
     if (mode === "voice-to-text") {
-      ask(recording.files[0]);
+      transcribe(recording.files[0]);
       return;
     }
     if (!input.value.trim()) return;

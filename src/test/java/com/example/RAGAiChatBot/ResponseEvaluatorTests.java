@@ -21,6 +21,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import reactor.core.publisher.Flux;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -28,6 +29,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -78,7 +80,13 @@ class ResponseEvaluatorTests {
         assertThat(options.getToolCallbacks()).isNullOrEmpty();
         assertThat(options.getToolChoice()).isNull();
         assertThat(options.getGoogleSearchRetrieval()).isFalse();
-        verify(model).call(any(Prompt.class));
+        assertThat(options.getModel()).isEqualTo("gemini-3.6-flash");
+        var review = ArgumentCaptor.forClass(Prompt.class);
+        verify(model).call(review.capture());
+        var reviewOptions = (GoogleGenAiChatOptions) review.getValue().getOptions();
+        assertThat(reviewOptions.getModel()).isEqualTo(options.getModel());
+        assertThat(reviewOptions.getToolCallbacks()).isNullOrEmpty();
+        assertThat(reviewOptions.getOutputSchema()).isNotNull();
     }
 
     @Test
@@ -102,10 +110,10 @@ class ResponseEvaluatorTests {
     @ExtendWith(OutputCaptureExtension.class)
     void logsEachModelRoundOnceAndKeepsTheContentsPrivate(CapturedOutput output) {
         // The second chunk contains the cumulative usage for the answer.
-        doReturn(Flux.just(withUsage("Private draft ", 100, 1, 101), withUsage("continued.", 100, 5, 110)))
+        doReturn(Flux.just(withUsage("Private draft ", 100, 1, 101), withUsage("continued.", 100, 5, 110)),
+                Flux.just(withUsage("Private correction.", 60, 7, 67)))
                 .when(model).stream(any(Prompt.class));
-        doReturn(withUsage(REJECT, 50, 6, 56), withUsage("Private correction.", 60, 7, 67),
-                withUsage(APPROVE, 70, 8, 78)).when(model).call(any(Prompt.class));
+        doReturn(withUsage(REJECT, 50, 6, 56), withUsage(APPROVE, 70, 8, 78)).when(model).call(any(Prompt.class));
         assertThat(response()).containsExactly("Private correction.");
         await().atMost(Duration.ofSeconds(2)).untilAsserted(() -> assertThat(output.getOut()).contains(
                 "event=end status=approved modelCalls=4 inputTokens=280 outputTokens=26 totalTokens=311 missingUsage=0"));
@@ -127,12 +135,15 @@ class ResponseEvaluatorTests {
     @Test
     void reviewsEachRevisionAgainstTheOriginalPrompt() {
         String corrected = "Water moves through evaporation, condensation and precipitation.";
-        doReturn(reply(REJECT), reply(corrected), reply(APPROVE)).when(model).call(any(Prompt.class));
+        doReturn(Flux.just(reply("Unverified draft.")), Flux.just(reply(corrected))).when(model).stream(any(Prompt.class));
+        doReturn(reply(REJECT), reply(APPROVE)).when(model).call(any(Prompt.class));
 
         assertThat(response()).containsExactly(corrected);
         var prompts = ArgumentCaptor.forClass(Prompt.class);
-        verify(model, times(3)).call(prompts.capture());
-        var turns = prompts.getAllValues();
+        var drafts = ArgumentCaptor.forClass(Prompt.class);
+        verify(model, times(2)).stream(drafts.capture());
+        verify(model, times(2)).call(prompts.capture());
+        var turns = List.of(prompts.getAllValues().getFirst(), drafts.getValue(), prompts.getValue());
         assertThat(turns.get(0).getUserMessage().getText()).contains("Unverified draft.");
         assertThat(turns.get(1).getUserMessage().getText()).contains("Include evaporation.");
         assertThat(turns.get(2).getUserMessage().getText()).contains(corrected).doesNotContain("Unverified draft.");
@@ -152,10 +163,12 @@ class ResponseEvaluatorTests {
 
     @Test
     void blocksInternalDataIntroducedInARevision() {
-        doReturn(reply(REJECT), reply("The supplier's confidential contract specifies a 20% discount."))
-                .when(model).call(any(Prompt.class));
+        doReturn(Flux.just(reply("First draft.")), Flux.just(reply("The supplier's confidential "),
+                reply("contract specifies a 20% discount."))).when(model).stream(any(Prompt.class));
+        doReturn(reply(REJECT)).when(model).call(any(Prompt.class));
         assertThat(response()).containsExactly(ResponseEvaluator.FALLBACK);
-        verify(model, times(2)).call(any(Prompt.class));
+        verify(model, times(2)).stream(any(Prompt.class));
+        verify(model).call(any(Prompt.class));
     }
 
     @Test
@@ -185,14 +198,27 @@ class ResponseEvaluatorTests {
         doReturn(Flux.just(reply(approved))).when(model).stream(any(Prompt.class));
         doReturn(reply(APPROVE)).when(model).call(any(Prompt.class));
         assertThat(postQuestion("text/plain")).isEqualTo(approved);
+        assertThat(postQuestion("*/*")).isEqualTo(approved);
     }
 
     @Test
     void sendsOnlyTheApprovedTextOverServerSentEvents() throws Exception {
-        String approved = "Water evaporates, condenses and falls as rain.";
-        doReturn(reply(REJECT), reply("Still wrong"), reply(REJECT), reply(approved), reply(APPROVE))
-                .when(model).call(any(Prompt.class));
-        assertThat(postQuestion("text/event-stream").strip()).isIn("data:" + approved, "data: " + approved);
+        String approved = "Water cycle🌧️\n\n  Clouds form.\r\ndata: rain — बारिश";
+        doReturn(Flux.just(reply("Unverified draft.")), Flux.just(reply("Still wrong")),
+                Flux.just(reply(approved))).when(model).stream(any(Prompt.class));
+        doReturn(reply(REJECT), reply(REJECT), reply(APPROVE)).when(model).call(any(Prompt.class));
+        String body = postQuestion("text/event-stream");
+        assertThat(body).doesNotContain("Unverified", "Still wrong", "Include evaporation");
+        var json = JsonMapper.builder().build();
+        var events = body.lines().filter(line -> line.startsWith("data:"))
+                .map(line -> json.readValue(line.substring(5), ChatStream.Event.class)).toList();
+        assertThat(events.stream().filter(e -> e.type().equals("status")).map(ChatStream.Event::text))
+                .containsExactly("GENERATING", "WRITING", "REVIEWING", "REVISING", "REVIEWING", "REVISING", "REVIEWING");
+        var deltas = events.stream().filter(e -> e.type().equals("delta")).toList();
+        assertThat(deltas.size()).isGreaterThan(1);
+        assertThat(deltas.stream().map(ChatStream.Event::text).collect(Collectors.joining())).isEqualTo(approved);
+        assertThat(events.getLast().type()).isEqualTo("done");
+        assertThat(events.getLast().conversationId()).isNotNull();
     }
 
     private String postQuestion(String accept) throws Exception {
@@ -210,10 +236,12 @@ class ResponseEvaluatorTests {
 
     @Test
     void stopsAfterTwoRevisionsAndNeverReturnsARejectedAnswer() {
-        doReturn(reply(REJECT), reply("Attempt 2"), reply(REJECT), reply("Attempt 3"), reply(REJECT))
-                .when(model).call(any(Prompt.class));
+        doReturn(Flux.just(reply("Attempt 1")), Flux.just(reply("Attempt 2")), Flux.just(reply("Attempt 3")))
+                .when(model).stream(any(Prompt.class));
+        doReturn(reply(REJECT)).when(model).call(any(Prompt.class));
         assertThat(response()).containsExactly(ResponseEvaluator.FALLBACK);
-        verify(model, times(5)).call(any(Prompt.class));
+        verify(model, times(3)).stream(any(Prompt.class));
+        verify(model, times(3)).call(any(Prompt.class));
     }
 
     @ParameterizedTest

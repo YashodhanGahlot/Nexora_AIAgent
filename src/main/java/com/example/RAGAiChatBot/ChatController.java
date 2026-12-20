@@ -45,6 +45,15 @@ public class ChatController {
         }).flux();
     }
 
+    @PostMapping(value = "/api/chat", consumes = MediaType.TEXT_PLAIN_VALUE, produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public Flux<ChatStream.Event> stream(@RequestBody String query,
+            @RequestHeader(value = CONVERSATION_ID, required = false) UUID id,
+            HttpServletRequest request, HttpServletResponse response) {
+        String owner = owner(request, response);
+        response.setHeader("X-Accel-Buffering", "no");
+        return ChatStream.events(progress -> chatService.ask(query, owner, id, progress));
+    }
+
     @GetMapping("/api/conversations")
     public List<ConversationMemory.Listing> conversations(HttpServletRequest request, HttpServletResponse response) {
         return memory.list(owner(request, response));

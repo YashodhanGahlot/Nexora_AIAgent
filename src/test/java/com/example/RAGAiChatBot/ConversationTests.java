@@ -23,12 +23,15 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
@@ -39,15 +42,18 @@ class ConversationTests {
     private static final String APPROVE = "{\"approved\":true,\"feedback\":\"\"}";
     private final JsonMapper json = JsonMapper.builder().build();
     private final HttpClient browser = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
-    private final List<Prompt> answers = new ArrayList<>();
-    private final List<String> reviews = new ArrayList<>();
-    private final List<String> summaries = new ArrayList<>();
-    private String summary = "The user likes mountains.";
+    private final List<Prompt> answers = new CopyOnWriteArrayList<>();
+    private final List<String> reviews = new CopyOnWriteArrayList<>();
+    private final List<String> summaries = new CopyOnWriteArrayList<>();
+    private volatile String summary = "The user likes mountains.";
+    private final CountDownLatch summaryStarted = new CountDownLatch(1);
+    private CountDownLatch releaseSummary = new CountDownLatch(0);
 
     @LocalServerPort int port;
     @MockitoSpyBean GoogleGenAiChatModel model;
     @Autowired ConversationSummaryRepository repository;
     @Autowired ConversationMemory memory;
+    @Autowired ConversationSummarizer summarizer;
 
     @BeforeEach
     void simulateModel() {
@@ -61,6 +67,8 @@ class ConversationTests {
             String data = prompt.getUserMessage().getText();
             if (prompt.getSystemMessage().getText().contains("Update the earlier summary")) {
                 summaries.add(data);
+                summaryStarted.countDown();
+                if (!releaseSummary.await(8, TimeUnit.SECONDS)) throw new IllegalStateException("Timed out");
                 if (summary == null) throw new IllegalStateException("Unavailable");
                 return reply(summary);
             }
@@ -128,8 +136,10 @@ class ConversationTests {
     @Test
     void savesOnlyApprovedRevisionsAndUsesContextForRewrites() throws Exception {
         String id = id(post(browser, null, "My favourite colour is blue."));
-        doReturn(reply("{\"approved\":false,\"feedback\":\"Use their colour.\"}"),
-                reply("The sea is blue."), reply(APPROVE)).when(model).call(any(Prompt.class));
+        doReturn(Flux.just(reply("Answer 2")), Flux.just(reply("The sea "), reply("is blue.")))
+                .when(model).stream(any(Prompt.class));
+        doReturn(reply("{\"approved\":false,\"feedback\":\"Use their colour.\"}"), reply(APPROVE))
+                .when(model).call(any(Prompt.class));
         var response = post(browser, id, "Use it in a sentence.");
         assertThat(response.body()).isEqualTo("The sea is blue.");
         assertThat(get(browser, "/" + id).body()).contains("The sea is blue.").doesNotContain("Answer 2", "Use their colour.");
@@ -138,7 +148,10 @@ class ConversationTests {
     @Test
     void rollsUpOnlyNewTurnsAndPreservesTheFullTranscript() throws Exception {
         String id = null;
-        for (int i = 1; i <= 8; i++) id = id(post(browser, id, "Question " + i));
+        for (int i = 1; i <= 8; i++) {
+            id = id(post(browser, id, "Question " + i));
+            if (i % 4 == 0) awaitSummary(id);
+        }
         assertThat(summaries).hasSize(2);
         assertThat(summaries.getFirst()).contains("Question 1", "Answer 4");
         assertThat(summaries.getLast()).contains(summary, "Question 5", "Answer 8").doesNotContain("Question 4");
@@ -158,14 +171,60 @@ class ConversationTests {
         String id = null;
         summary = null;
         for (int i = 1; i <= 4; i++) id = id(post(browser, id, "Query " + i));
+        awaitSummary(id);
         summary = "password=unsafe-summary";
         assertThat(id(post(browser, id, "Query 5"))).isEqualTo(id);
+        awaitSummary(id);
         assertThat(repository.findById(UUID.fromString(id)).orElseThrow().getSummary()).isEmpty();
         summary = "Planning a trip.";
         assertThat(id(post(browser, id, "Query 6"))).isEqualTo(id);
+        awaitSummary(id);
         assertThat(summaries).hasSize(3).allMatch(text -> text.contains("Query 1") && !text.contains("Query 5"));
         assertThat(reviews.getLast()).doesNotContain("unsafe-summary");
         assertThat(repository.findById(UUID.fromString(id)).orElseThrow().getSummarizedThrough()).isEqualTo(4);
+    }
+
+    @Test
+    void slowSummaryDoesNotDelayRepliesOrOverwriteNewerTurns() throws Exception {
+        releaseSummary = new CountDownLatch(1);
+        String id = null;
+        try {
+            for (int i = 1; i <= 4; i++) id = id(post(browser, id, "Question " + i));
+            assertThat(summaryStarted.await(2, TimeUnit.SECONDS)).isTrue();
+            assertThat(id(post(browser, id, "Question 5"))).isEqualTo(id);
+            assertThat(reviews.getLast()).contains("Question 1", "Answer 4", "Question 5");
+            assertThat(summaries).hasSize(1);
+            assertThat(summarizer.isPending(UUID.fromString(id))).isTrue();
+        } finally {
+            releaseSummary.countDown();
+        }
+        awaitSummary(id);
+        var saved = repository.findById(UUID.fromString(id)).orElseThrow();
+        assertThat(saved.getTurnCount()).isEqualTo(5);
+        assertThat(saved.getSummarizedThrough()).isEqualTo(4);
+        assertThat(saved.getSummary()).isEqualTo(summary);
+        assertThat(get(browser, "/" + id).body()).contains("Question 5", "Answer 5");
+    }
+
+    @Test
+    void summaryCompletedDuringAnAnswerSurvivesTheTurnCommit() {
+        String owner = UUID.randomUUID().toString();
+        var thread = new ConversationSummary(owner, "Hello", Instant.now());
+        for (int i = 0; i < 4; i++) thread = memory.append(thread, "Hello", Instant.now(), "Hi!");
+        var id = thread.getId();
+        assertThat(repository.updateSummary(id, "other", 0, 4, "Wrong owner", Instant.now())).isZero();
+        assertThat(repository.updateSummary(id, owner, 0, 4, summary, Instant.now())).isOne();
+        memory.append(thread, "Next", Instant.now(), "Done");
+        assertThat(memory.summaryBatch(id, owner, 0, 4)).isNull();
+        assertThat(repository.updateSummary(id, owner, 0, 4, "Stale", Instant.now())).isZero();
+        var current = memory.thread(owner, id);
+        assertThat(current.getSummary()).isEqualTo(summary);
+        assertThat(current.getSummarizedThrough()).isEqualTo(4);
+        assertThat(current.getTurnCount()).isEqualTo(5);
+    }
+
+    private void awaitSummary(String id) {
+        await().atMost(Duration.ofSeconds(5)).until(() -> !summarizer.isPending(UUID.fromString(id)));
     }
 
     @Test

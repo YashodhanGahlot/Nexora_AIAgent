@@ -50,6 +50,7 @@ public class Conversation {
         this.answeredAt = thread.getUpdatedAt();
     }
 
+    ConversationSummary thread() { return thread; }
     public UUID getId() { return id; }
     public int getTurnNumber() { return turnNumber; }
     public UUID getUserMessageId() { return userMessageId; }

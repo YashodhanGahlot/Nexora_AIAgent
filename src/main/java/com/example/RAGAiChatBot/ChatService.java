@@ -45,15 +45,18 @@ public class ChatService {
     }
 
     public Mono<Reply> ask(String query, String owner, UUID conversationId) {
+        return ask(query, owner, conversationId, stage -> {});
+    }
+
+    Mono<Reply> ask(String query, String owner, UUID conversationId, ChatStream.Progress progress) {
         return Mono.defer(() -> {
             var trace = new ChatTrace();
             trace.start();
             Instant sent = Instant.now();
             String question = query == null ? "" : query;
-            return Mono.fromCallable(() -> conversationId == null
-                            ? new ConversationSummary(owner, question, sent) : memory.thread(owner, conversationId))
+            return Mono.fromCallable(() -> memory.recent(owner, conversationId, question, sent))
                     .subscribeOn(Schedulers.boundedElastic())
-                    .flatMap(thread -> answer(thread, question, sent, trace))
+                    .flatMap(snapshot -> answer(snapshot, question, sent, trace, progress))
                     .onErrorMap(OptimisticLockingFailureException.class,
                             error -> new ResponseStatusException(HttpStatus.CONFLICT))
                     .doOnError(trace::failure)
@@ -61,10 +64,12 @@ public class ChatService {
         });
     }
 
-    private Mono<Reply> answer(ConversationSummary thread, String question, Instant sent, ChatTrace trace) {
-        var history = memory.recent(thread);
+    private Mono<Reply> answer(ConversationMemory.Snapshot snapshot, String question, Instant sent,
+                               ChatTrace trace, ChatStream.Progress progress) {
+        var history = snapshot.history();
         return chatClient.prompt()
                 .advisors(spec -> spec.param(ChatTrace.KEY, trace)
+                        .param(ChatStream.Progress.class.getName(), progress)
                         .param(ConversationMemory.Context.class.getName(), history))
                 .messages(messages(history, question))
                 .stream().chatClientResponse().single()
@@ -73,9 +78,10 @@ public class ChatService {
                     if (!Boolean.TRUE.equals(response.context().get(ResponseEvaluator.APPROVED))) {
                         return Mono.just(new Reply(text, null));
                     }
-                    return Mono.fromCallable(() -> memory.append(thread, question, sent, text))
+                    return Mono.fromCallable(() -> memory.append(snapshot.thread(), question, sent, text))
                             .subscribeOn(Schedulers.boundedElastic())
-                            .flatMap(saved -> summarizer.refresh(saved, trace).thenReturn(new Reply(text, saved.getId())));
+                            .doOnNext(saved -> summarizer.refresh(saved, trace))
+                            .map(saved -> new Reply(text, saved.getId()));
                 });
     }
 

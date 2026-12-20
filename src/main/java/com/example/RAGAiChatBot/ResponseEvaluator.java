@@ -84,14 +84,17 @@ final class ResponseEvaluator implements StreamAdvisor {
     public Flux<ChatClientResponse> adviseStream(ChatClientRequest request, StreamAdvisorChain chain) {
         String question = request.prompt().getUserMessage().getText();
         var history = (ConversationMemory.Context) request.context().get(ConversationMemory.Context.class.getName());
+        var progress = (ChatStream.Progress) request.context().get(ChatStream.Progress.class.getName());
         var trace = ChatTrace.from(request);
-        var call = trace.beginModel("answer");
-        var draft = new AtomicReference<String>();
-        var chunks = chain.nextStream(request).mapNotNull(ChatClientResponse::chatResponse);
-        // Aggregate text and cumulative token usage once. No draft chunks reach the caller.
-        return new MessageAggregator().aggregate(chunks, response -> draft.set(call.finish(response)))
-                .then(Mono.fromCallable(() -> evaluate(history, question, draft.get(), trace))
-                        .subscribeOn(Schedulers.boundedElastic()))
+        progress.update(ChatStream.Stage.GENERATING);
+        var chunks = chain.nextStream(request).mapNotNull(ChatClientResponse::chatResponse)
+                .switchOnFirst((first, stream) -> {
+                    if (first.hasValue()) progress.update(ChatStream.Stage.WRITING);
+                    return stream;
+                });
+        return collect(chunks, trace.beginModel("answer"))
+                .flatMap(text -> evaluate(new Turn(history, question, text), 1, trace, progress))
+                .defaultIfEmpty(Evaluation.BLOCKED)
                 .timeout(Duration.ofSeconds(90))
                 .onErrorResume(error -> {
                     trace.failure(error);
@@ -103,38 +106,46 @@ final class ResponseEvaluator implements StreamAdvisor {
                 .flux();
     }
 
-    private Evaluation evaluate(ConversationMemory.Context history, String question, String answer, ChatTrace trace) {
-        for (int attempt = 1; attempt <= MAX_REVISIONS + 1; attempt++) {
-            if (answer == null || answer.isBlank() || Thread.currentThread().isInterrupted()) {
-                return Evaluation.BLOCKED;
-            }
-            // Check the complete draft, including secrets split across streaming chunks.
+    // Drafts and revisions stream into the same private buffer. Check across chunk boundaries.
+    private Mono<String> collect(Flux<ChatResponse> chunks, ChatTrace.ModelCall call) {
+        var draft = new AtomicReference<String>();
+        return new MessageAggregator().aggregate(chunks, response -> draft.set(call.finish(response)))
+                .then(Mono.fromSupplier(draft::get));
+    }
+
+    private Mono<Evaluation> evaluate(Turn turn, int attempt, ChatTrace trace, ChatStream.Progress progress) {
+        return Mono.defer(() -> {
+            String answer = turn.draft();
+            if (answer.isBlank() || Thread.currentThread().isInterrupted()) return Mono.just(Evaluation.BLOCKED);
             if (outputGuardrails.blocks(answer)) {
                 trace.outcome("output_blocked");
-                return Evaluation.BLOCKED;
+                return Mono.just(Evaluation.BLOCKED);
             }
-            var turn = new Turn(history, question, answer);
+            progress.update(ChatStream.Stage.REVIEWING);
             var verdict = review(turn, trace);
             if (verdict == null) {
                 trace.review(attempt, "invalid");
-                return Evaluation.BLOCKED;
+                return Mono.just(Evaluation.BLOCKED);
             }
             if (verdict.approved()) {
                 trace.review(attempt, "approved");
                 trace.outcome("approved");
-                return new Evaluation(answer, true);
+                return Mono.just(new Evaluation(answer, true));
             }
 
             trace.review(attempt, "rejected");
             if (attempt > MAX_REVISIONS || outputGuardrails.blocks(verdict.feedback())
                     || Thread.currentThread().isInterrupted()) {
-                return Evaluation.BLOCKED;
+                return Mono.just(Evaluation.BLOCKED);
             }
             var revision = new Revision(turn, verdict.feedback());
-            answer = trace.call("revision", reviewer.prompt().system(REVISE)
-                    .user(json.writeValueAsString(revision)));
-        }
-        return Evaluation.BLOCKED;
+            progress.update(ChatStream.Stage.REVISING);
+            var chunks = reviewer.prompt().system(REVISE).user(json.writeValueAsString(revision))
+                    .stream().chatResponse();
+            return collect(chunks, trace.beginModel("revision"))
+                    .flatMap(text -> evaluate(new Turn(turn.history(), turn.question(), text),
+                            attempt + 1, trace, progress));
+        }).subscribeOn(Schedulers.boundedElastic());
     }
 
     private Verdict review(Turn turn, ChatTrace trace) {

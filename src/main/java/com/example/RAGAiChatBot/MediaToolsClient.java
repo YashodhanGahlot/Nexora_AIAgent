@@ -14,7 +14,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
-import java.util.Arrays;
 import java.util.Base64;
 import java.util.Map;
 import java.util.Set;
@@ -23,6 +22,7 @@ import java.util.Set;
 @Component
 class MediaToolsClient implements AutoCloseable {
 
+    static final int AUDIO_HEADER_BYTES = 4096;
     private static final Logger log = LoggerFactory.getLogger(MediaToolsClient.class);
     private static final Set<String> AUDIO_TYPES = Set.of("audio/wav", "audio/mp3", "audio/flac",
             "audio/ogg", "audio/webm", "audio/m4a");
@@ -41,8 +41,8 @@ class MediaToolsClient implements AutoCloseable {
                 "Unsupported prompt or image style.");
     }
 
-    String audioType(byte[] audio) {
-        var header = Arrays.copyOf(audio, Math.min(audio.length, 4096));
+    String audioType(byte[] header) {
+        if (header.length > AUDIO_HEADER_BYTES) throw new IllegalArgumentException("Audio header too long");
         String type = call("detect_audio_type", Map.of("header", Base64.getEncoder().encodeToString(header)),
                 "Unsupported audio. Use WAV, MP3, FLAC, Ogg, M4A or WebM/Opus.");
         if (!AUDIO_TYPES.contains(type)) throw invalidResult();

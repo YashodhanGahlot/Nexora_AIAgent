@@ -28,9 +28,13 @@ public class ConversationSummary {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
     private int turnCount;
-    @Column(nullable = false, length = 1200)
+    // Only the conditional summary update writes these fields. A concurrent turn can
+    // merge an older snapshot and must never roll back a completed summary.
+    @Column(nullable = false, length = 1200, updatable = false)
     private String summary = "";
+    @Column(updatable = false)
     private int summarizedThrough;
+    @Column(updatable = false)
     private Instant summarizedAt;
 
     protected ConversationSummary() {}
@@ -47,12 +51,7 @@ public class ConversationSummary {
         updatedAt = answered;
     }
 
-    void summarize(String text, int through) {
-        this.summary = text;
-        this.summarizedThrough = through;
-        this.summarizedAt = Instant.now();
-    }
-
+    String ownerHash() { return ownerHash; }
     public UUID getId() { return id; }
     public String getTitle() { return title; }
     public Instant getCreatedAt() { return createdAt; }

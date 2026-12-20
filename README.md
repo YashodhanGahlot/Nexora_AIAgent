@@ -53,12 +53,13 @@ Start the app from the chatbot project directory with Java 21.
 ```
 
 Open [Nexora](http://localhost:8080/) and select a mode above the input.
-The chatbot uses `GEMINI_API_KEY` for chat and transcription. Set
-`SPRING_AI_GOOGLE_GENAI_CHAT_MODEL` or
-`GEMINI_TRANSCRIPTION_MODEL` to select different Gemini models.
+Chat, review, revisions, summaries and transcription use Gemini 3.6 Flash and
+`GEMINI_API_KEY` by default. Set `SPRING_AI_GOOGLE_GENAI_CHAT_MODEL` to change
+the model for the entire chat and review flow. Use `NEXORA_MEDIA_TRANSCRIPTION_MODEL`
+to select a different transcription model.
 
 Only the three media routes connect to MCP. They use `http://127.0.0.1:8081/mcp`
-by default. Set `NEXORA_MCP_URL` to a trusted server base URL without `/mcp`.
+by default. Set `NEXORA_MEDIA_MCP_URL` to a trusted server base URL without `/mcp`.
 If the server is down, media requests return HTTP 503 and chat remains available.
 
 ## Media API
@@ -89,11 +90,17 @@ multipart boundary. Check `response.ok` before reading or downloading a result.
   on exit. Image requests never fall back to Gemini. A concurrent request returns
   HTTP 429, an incomplete installation returns 503 and a 180-second timeout returns 504.
   The default installation path is `~/.local/share/nexora/image`. Set
-  `NEXORA_IMAGE_HOME` to the same absolute path for setup and startup to relocate it.
+  `NEXORA_IMAGE_HOME` for setup and `NEXORA_MEDIA_IMAGE_HOME` for the app to the
+  same absolute path to relocate it.
 - **Transcribe** accepts WAV, MP3, FLAC, Ogg (Opus or Vorbis), M4A and WebM/Opus
   recordings up to 10 MiB. The server checks up to 4 KiB of the header. Gemini
-  receives the complete recording. On localhost or HTTPS, browsers with Opus
-  recording support can record up to one minute. Press Send to submit the recording.
+  receives the complete recording. In **Chat**, press the microphone, speak and
+  press **Stop and transcribe**. Recording stops automatically after one minute.
+  Use **Discard recording** to cancel without uploading audio. The microphone
+  requires localhost or HTTPS and a browser with Opus recording support.
+  For a saved audio file, choose **Transcribe**, select the file and press the arrow.
+  Both paths append the transcript to the current chat draft. Edit it and press
+  **Send** to submit the message. Only the submitted text enters the chat flow.
 - **PDF** sends the supplied text to the MCP server for in-memory A4 rendering
   with line wrapping and pagination. No Gemini request is made. Unsupported
   characters in the bundled Liberation Sans font can cause HTTP 422.
@@ -117,7 +124,30 @@ curl http://localhost:8080/api/chat \
   --data 'Write a haiku about rain.'
 ```
 
-Clients can also request `text/event-stream` to receive the final reply as one event.
+The browser uses server-sent events (SSE) over the same POST route. To see the
+stream in a terminal, disable curl's output buffering.
+
+```sh
+curl -N http://localhost:8080/api/chat \
+  -H 'Content-Type: text/plain;charset=UTF-8' \
+  -H 'Accept: text/event-stream' \
+  --data 'Write a haiku about rain.'
+```
+
+Each SSE `data` field contains a JSON object. The stream replaces the previous
+single text event. Plain-text clients can continue using `Accept: text/plain`.
+
+| Event `type` | Client behavior |
+| --- | --- |
+| `status` | Show the stage from `text` (`GENERATING`, `WRITING`, `REVIEWING`, or `REVISING`). |
+| `delta` | Append `text` exactly as received, including whitespace. |
+| `done` | Finish the reply. Save `conversationId` if present. A null ID means a local refusal or fallback. |
+| `error` | Display the safe message in `text`. Keep the selected conversation. |
+
+Gemini streams drafts and rewrites to the server. Only progress events are sent
+during generation and review. Answer text starts after full approval and the
+database commit. An interrupted stream without a terminal event is incomplete.
+Check history before resending a prompt because the turn may already be saved.
 
 ## Conversation memory
 
@@ -127,7 +157,7 @@ PostgreSQL and remembers only the active ID in browser session storage.
 
 | Request | Result |
 | --- | --- |
-| `POST /api/chat` without a conversation ID | Starts a chat on the first approved answer and returns `X-Conversation-Id` |
+| `POST /api/chat` without a conversation ID | Starts a chat on the first approved answer. Read the ID from the `X-Conversation-Id` response header for plain text or the `done` event for SSE. |
 | `POST /api/chat` with `X-Conversation-Id` | Continues the selected chat with its summary and recent exchanges |
 | `GET /api/conversations` | Lists the browser's 50 most recently updated conversations with IDs, titles and timestamps |
 | `GET /api/conversations/{id}` | Returns up to 25 exchanges in chronological order. Pass `?beforeTurn=26` to fetch earlier exchanges |
@@ -144,12 +174,14 @@ timestamps. `ConversationSummary` holds the conversation UUID, timestamps, title
 and progress of the rolling summary. Blocked prompts, rejected drafts, feedback,
 fallbacks, and media files are excluded.
 
-Every four approved exchanges, `ConversationSummarizer` asks the chat model to
-merge that batch into a summary of up to 1,200 characters. The next request and
-its reviews use the summary and up to four recent exchanges. Assistant messages
+Every four approved exchanges, `ConversationSummarizer` merges the batch into a
+summary of up to 1,200 characters in the background. The reply is ready after
+review and the database commit. Follow-ups and their reviews use the last
+validated summary and up to four recent exchanges. Assistant messages
 are limited to 2,500 characters each in model context. The complete approved
 transcript stays available in history. A failed or unsafe summary leaves the prior
-summary intact and the next approved exchange retries that batch.
+summary intact and the next approved exchange retries that batch. Two background
+workers share a bounded queue. Only one batch per conversation runs at a time.
 
 ## Guardrails and review
 
@@ -165,14 +197,18 @@ summary intact and the next approved exchange retries that batch.
    fails or times out. Model review cannot independently verify facts.
 
 An approved first draft uses two model calls. Each rewrite and review adds two more.
-Updating a summary adds one model call.
+Updating a summary adds one background call. The Gemini API client allows one
+short retry for transient failures. Quota and authentication errors fail immediately.
+The 90-second chat deadline covers drafting, reviews and any revisions.
 Console events under `ChatTrace` show request IDs, timing, model calls, token usage
-and review outcomes. These events omit prompts, replies and feedback.
+and review outcomes. Summary events have a separate ID linked to the request.
+These events omit prompts, replies, feedback and raw provider errors.
 
 ## Tests
 
 ```sh
 ./mvnw clean verify
+node --test src/test/js/chat-stream.test.mjs
 ```
 
 Tests use H2 by default and simulate Gemini and MCP responses. To test with
