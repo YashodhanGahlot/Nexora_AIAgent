@@ -1,12 +1,17 @@
 package com.example.RAGAiChatBot;
 
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface ConversationRepository extends JpaRepository<Conversation, UUID> {
+    @EntityGraph(attributePaths = {"image", "pdf"})
+    Optional<Conversation> findByIdAndThreadIdAndThreadOwnerHash(UUID id, UUID threadId, String ownerHash);
+
     // Keep the last turn even just after a summary. Bound the window if a summary is delayed.
     @Query("""
             select c from Conversation c join fetch c.thread t

@@ -42,6 +42,15 @@ public final class InputGuardrails {
         if (input.length() > MAX_LENGTH) {
             return Optional.of("Please shorten your question to " + MAX_LENGTH + " characters or fewer.");
         }
+        return contentRejection(input);
+    }
+
+    // References have their own size bound. Apply the same content checks as for user input.
+    boolean safeSource(String source) {
+        return source.length() <= 24_000 && contentRejection(source).isEmpty();
+    }
+
+    private Optional<String> contentRejection(String input) {
         if (INVALID_CONTROL.matcher(input).find()) {
             return Optional.of("Please send your question as plain text without control characters.");
         }

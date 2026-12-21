@@ -39,6 +39,17 @@ test("an error ends the stream without changing the selected conversation", asyn
   assert.deepEqual(errors, ["Refresh the chat."]);
 });
 
+test("shows lookup progress before an approved answer", async () => {
+  const updates = [];
+  const bytes = encode(frame({ type: "status", text: "LOOKING_UP" }) +
+    frame({ type: "status", text: "REVIEWING" }) +
+    frame({ type: "delta", text: "Approved." }) +
+    frame({ type: "done", conversationId: "saved" }));
+  const id = await readChatStream(stream([bytes]), msg => updates.push(msg), text => updates.push(text));
+  assert.equal(id, "saved");
+  assert.deepEqual(updates, ["Looking up sources…", "Checking the reply…", "Approved."]);
+});
+
 test("rejects truncated, empty and malformed replies", async () => {
   for (const input of [frame({ type: "delta", text: "partial" }), frame({ type: "done" }), "data:{bad}\n\n"]) {
     await assert.rejects(readChatStream(stream([encode(input)]), () => {}, () => {}));

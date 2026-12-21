@@ -11,7 +11,7 @@ import java.util.function.Function;
 
 /** One SSE subscription. Only fixed progress signals can cross the review boundary. */
 final class ChatStream {
-    enum Stage { GENERATING, WRITING, REVIEWING, REVISING }
+    enum Stage { LOOKING_UP, GENERATING, WRITING, REVIEWING, REVISING }
 
     interface Progress {
         void update(Stage stage);

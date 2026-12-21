@@ -30,6 +30,12 @@ class ConversationMemory {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
+    ConversationFile file(String owner, UUID id, UUID turnId) {
+        return conversations.findByIdAndThreadIdAndThreadOwnerHash(turnId, id, owner)
+                .map(Conversation::file)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
     List<Listing> list(String owner) {
         return summaries.findTop50ByOwnerHashOrderByUpdatedAtDesc(owner);
     }
@@ -56,7 +62,7 @@ class ConversationMemory {
     }
 
     private Context context(List<Conversation> turns) {
-        var exchanges = turns.stream().map(c -> new Exchange(c.getSentAt().toString(), c.getUserMessage(),
+        var exchanges = turns.stream().map(c -> new Exchange(c.getSentAt().toString(), c.contextMessage(),
                 c.getAnsweredAt().toString(), excerpt(c.getAssistantMessage()))).toList();
         return new Context(turns.getFirst().thread().getSummary(), exchanges);
     }
@@ -68,10 +74,16 @@ class ConversationMemory {
 
     @Transactional
     public ConversationSummary append(ConversationSummary thread, String question, Instant sent, String answer) {
+        return append(thread, Conversation.chat(question, sent, answer, false));
+    }
+
+    @Transactional
+    public ConversationSummary append(ConversationSummary thread, Conversation turn) {
         // Flush the version check before inserting the next exchange. Model calls run outside this transaction.
         thread.advance(Instant.now());
         var saved = summaries.saveAndFlush(thread);
-        conversations.save(new Conversation(saved, question, sent, answer));
+        turn.attach(saved);
+        conversations.save(turn);
         return saved;
     }
 }

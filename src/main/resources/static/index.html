@@ -1,326 +1,12 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Nexora AI Assistant</title>
-  <style>
-    :root {
-      color-scheme: light;
-      --page: #faf9f7;
-      --surface: #fff;
-      --text: #242321;
-      --muted: #6b6864;
-      --border: #e6e3de;
-      --accent: #fa6026;
-      --haze: #ffe9d7;
-      --shadow: 0 2px 4px #45200906, 0 6px 16px #45200903;
-    }
-
-    :root.dark {
-      color-scheme: dark;
-      --page: #171717;
-      --surface: #242423;
-      --text: #faf9f7;
-      --muted: #bbb8b3;
-      --border: #3c3936;
-      --haze: #472c1e;
-      --shadow: 0 3px 12px #0001;
-    }
-
-    * { box-sizing: border-box; }
-    [hidden], .dark .moon, :root:not(.dark) .sun { display: none; }
-    body {
-      margin: 0;
-      height: 100dvh;
-      display: flex;
-      background: var(--page);
-      color: var(--text);
-      font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
-    }
-    .workspace { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-
-    button, input, textarea, select { color: inherit; font: inherit; }
-    button {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      background: none;
-      border: 0;
-      padding: 0;
-      cursor: pointer;
-      transition: border-color .2s, transform .2s;
-    }
-    button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-    button:disabled { opacity: .6; cursor: wait; }
-    .icon {
-      width: 20px;
-      height: 20px;
-      fill: none;
-      stroke: currentColor;
-      stroke-width: 1.8;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-      flex: none;
-    }
-
-    header, .brand { display: flex; align-items: center; }
-    header {
-      gap: 16px;
-      padding: 18px clamp(20px, 4vw, 64px);
-      border-bottom: 1px solid var(--border);
-    }
-    .brand { margin-right: auto; gap: 9px; font-size: 23px; letter-spacing: -.9px; font-weight: 750; }
-    .brand span {
-      border-left: 1px solid var(--border);
-      padding-left: 16px;
-      margin-left: 7px;
-      font-size: 14px;
-      font-weight: 500;
-      letter-spacing: 0;
-      color: var(--muted);
-    }
-    #theme, #historyToggle, #closeHistory { width: 38px; height: 38px; flex: none; border-radius: 10px; }
-    #theme { border-radius: 50%; }
-    #theme:hover, #historyToggle:hover, #closeHistory:hover { background: var(--border); }
-    #reset {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      font-size: 14px;
-      font-weight: 600;
-      padding: 9px 16px;
-      box-shadow: var(--shadow);
-    }
-    #reset .icon { width: 17px; }
-    #historyPanel {
-      position: static;
-      flex: none;
-      width: clamp(260px, 22vw, 312px);
-      height: 100%;
-      max-height: none;
-      padding: 0;
-      margin: 0;
-      border: 0;
-      border-right: 1px solid var(--border);
-      color: var(--text);
-      background: var(--surface);
-    }
-    #historyPanel[open] { display: flex; flex-direction: column; }
-    #historyPanel:modal {
-      position: fixed;
-      inset: 0 auto 0 0;
-      width: min(328px, 88vw);
-      box-shadow: 12px 0 48px #0002;
-    }
-    #historyPanel::backdrop { background: #14100c66; }
-    #historyPanel:not(:modal) #closeHistory { display: none; }
-    #historyPanel h2 {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex: none;
-      height: 78px;
-      padding: 0 20px;
-      margin: 0;
-      border-bottom: 1px solid var(--border);
-      font-size: 17px;
-      letter-spacing: -.03em;
-    }
-    #historyPanel h2 > .icon, #historyToggle[aria-expanded=true] { color: var(--accent); }
-    #closeHistory { margin-left: auto; }
-    #historyState { margin: 28px 22px; color: var(--muted); font-size: 14px; }
-    #history { overflow-y: auto; overscroll-behavior: contain; padding: 12px; }
-    #history button {
-      width: 100%;
-      justify-content: flex-start;
-      text-align: left;
-      gap: 12px;
-      padding: 11px 12px;
-      margin-bottom: 3px;
-      border-radius: 12px;
-      font-size: 14px;
-    }
-    #history button:hover { background: var(--page); }
-    #history button[aria-current] { background: var(--haze); }
-    #history .icon { width: 17px; color: var(--muted); }
-    #history [aria-current] .icon { color: var(--accent); }
-    #history span { min-width: 0; }
-    #history strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
-    #history time { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
-    #earlier { margin: 0 auto 18px; font-size: 14px; color: var(--muted); }
-
-    main, footer { width: min(800px, 100% - 40px); margin-inline: auto; }
-    .scroll {
-      flex: 1;
-      min-height: 0;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-    }
-    .scroll:not(.chatting) {
-      background: radial-gradient(ellipse 480px 320px at 50% 31%, var(--haze), transparent);
-    }
-    main { margin-block: auto; padding-block: 30px; }
-    .intro { text-align: center; }
-    .mascot { display: block; width: 184px; margin: auto; }
-    h1 { margin: 14px 0 8px; font-size: clamp(32px, 4vw, 48px); letter-spacing: -.035em; line-height: 1.12; }
-    .intro p { margin: 0; color: var(--muted); font-size: 17px; }
-    #questions {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 14px;
-      margin-top: 36px;
-    }
-    #questions[hidden] { display: none; }
-    .question {
-      text-align: left;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      box-shadow: var(--shadow);
-      padding: 21px 18px;
-      border-radius: 18px;
-      gap: 15px;
-      font-size: 14px;
-      color: var(--muted);
-    }
-    .question strong { display: block; color: var(--text); font-size: 16px; letter-spacing: -.02em; margin-bottom: 3px; }
-    .question .tile {
-      width: 46px;
-      height: 46px;
-      border-radius: 14px;
-      padding: 11px;
-      color: var(--ink);
-      background: var(--tint);
-    }
-    .dark .tile { background: color-mix(in srgb, var(--ink) 16%, var(--surface)); color: color-mix(in srgb, var(--ink), white 40%); }
-    .arrow { margin-left: auto; width: 17px; opacity: .75; }
-    @media (hover: hover) {
-      #reset:enabled:hover, .question:hover { border-color: var(--accent); transform: translateY(-2px); }
-      .question:hover .arrow { color: var(--accent); opacity: 1; }
-    }
-
-    .chatting main { margin-block: 0; }
-    .chatting .intro, .scroll:not(.chatting) #chatBox { display: none; }
-    #chatBox { display: flex; flex-direction: column; gap: 24px; }
-    .message {
-      margin: 0;
-      overflow-wrap: anywhere;
-      white-space: pre-wrap;
-      line-height: 1.65;
-      max-width: 92%;
-    }
-    .user { align-self: end; background: var(--text); color: var(--page); padding: 12px 19px; border-radius: 21px 21px 5px 21px; }
-    .bot { display: flex; gap: 14px; padding-top: 4px; min-width: 0; }
-    .bot::before {
-      content: "";
-      flex: none;
-      width: 28px;
-      height: 28px;
-      background: radial-gradient(circle at 32% 20%, #ffbf7c, var(--accent) 60%, #d74304);
-      border-radius: 50%;
-    }
-    .pending { color: var(--muted); }
-    .pending::before { animation: pulse 1s ease-in-out infinite alternate; }
-    @keyframes pulse { to { opacity: .45; transform: scale(.84); } }
-    footer { padding-block: 12px 22px; }
-    #suggest { margin-bottom: 12px; color: var(--muted); font-size: 14px; padding: 4px; }
-    #suggest:hover { color: var(--text); }
-    form {
-      display: flex;
-      align-items: center;
-      padding: 12px 14px 12px 24px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      border-radius: 24px;
-      box-shadow: 0 4px 10px #36241006, 0 10px 32px #3624100a;
-    }
-    form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px #fa60261c; }
-    input, textarea { flex: 1; min-width: 0; padding: 8px 0; background: transparent; border: 0; outline: none; }
-    textarea { resize: none; field-sizing: content; max-height: 20dvh; }
-    textarea::placeholder { color: var(--muted); }
-    .toolbar, #modes { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-    .toolbar { margin-bottom: 10px; justify-content: space-between; }
-    #modes button, select, input::file-selector-button {
-      padding: 6px 11px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--muted);
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    #modes button[aria-pressed=true] { background: var(--text); border-color: var(--text); color: var(--page); }
-    #modes button:enabled:hover { border-color: var(--accent); }
-    #recording { font-size: 14px; }
-    #record, #cancelRecording {
-      flex: none;
-      width: 40px;
-      height: 40px;
-      margin-right: 5px;
-      border-radius: 50%;
-      color: var(--muted);
-    }
-    #record:hover, #cancelRecording:hover { background: var(--border); color: var(--text); }
-    #record[aria-pressed=true] { background: var(--haze); color: var(--accent); }
-    #record[aria-pressed=true] .mic, #record[aria-pressed=false] .stop { display: none; }
-    input::file-selector-button { margin-right: 10px; color: var(--text); }
-    .bot a { color: var(--text); min-width: 0; text-underline-offset: 4px; }
-    .bot img { display: block; max-width: min(420px, 100%); border-radius: 16px; margin-bottom: 8px; }
-    @media (max-width: 400px) {
-      #modes button { padding: 6px 8px; font-size: 12px; }
-      #reset span { display: none; }
-      #reset { padding: 9px; }
-      .brand { font-size: 18px; }
-    }
-    #sendButton { background: var(--accent); color: white; border-radius: 15px; width: 46px; height: 46px; }
-    #sendButton:enabled:hover { background: #dd470d; }
-    #sendButton .icon { width: 24px; height: 24px; stroke-width: 2.2; }
-    footer p { margin: 13px 0 0; text-align: center; color: var(--muted); font-size: 12px; }
-
-    @media (max-width: 780px) {
-      header { padding: 13px 18px; gap: 8px; }
-      #historyPanel h2 { height: 66px; }
-      .brand span { display: none; }
-      .brand { font-size: 21px; gap: 7px; }
-      #reset { padding: 8px 12px; }
-      main, footer { width: min(520px, 100% - 32px); }
-      main { padding-block: 20px; }
-      .mascot { width: 132px; }
-      h1 { font-size: clamp(24px, 6.8vw, 34px); margin: 8px 0; }
-      .intro p { font-size: 15px; max-width: 320px; margin-inline: auto; }
-      #questions { grid-template-columns: 1fr; margin-top: 22px; gap: 9px; }
-      .question { padding: 12px 14px; border-radius: 15px; gap: 12px; }
-      .question strong { font-size: 15px; margin-bottom: 0; }
-      .question .tile { width: 40px; height: 40px; padding: 9px; border-radius: 12px; }
-      form { padding: 8px 9px 8px 16px; border-radius: 19px; }
-      #sendButton { width: 42px; height: 42px; border-radius: 13px; }
-      footer { padding-block: 8px max(12px, env(safe-area-inset-bottom)); }
-      footer p { margin-top: 10px; font-size: 11px; }
-    }
-    @media (max-height: 740px) {
-      .mascot { width: 112px; }
-      #questions { margin-top: 18px; }
-      main { padding-block: 14px; }
-    }
-    @media (max-width: 370px) {
-      .question { padding: 10px; gap: 9px; font-size: 13px; justify-content: flex-start; }
-      .question strong { font-size: 14px; }
-      .arrow { display: none; }
-      .intro p { font-size: 14px; }
-    }
-    @media (max-width: 780px) and (max-height: 700px) {
-      .mascot { width: 88px; }
-      .intro p { display: none; }
-      .question { padding-block: 9px; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before { animation: none !important; transition: none !important; }
-    }
-  </style>
+  <link rel="icon" href="./nexora.svg">
+  <link rel="stylesheet" href="./nexora.css">
+  <script type="module" src="./horizon.js"></script>
 </head>
 <body>
 <dialog id="historyPanel" aria-labelledby="historyTitle">
@@ -350,12 +36,13 @@
     </svg>
   </button>
   <div class="brand">
-    <svg width="32" height="32" viewBox="0 0 32 32" fill="var(--accent)" aria-hidden="true">
-      <path d="M1 28V8a5 5 0 0 1 9-3l12 15V4h9v20a5 5 0 0 1-9 3L10 12v16Z"/>
+    <svg viewBox="0 0 32 32" fill="var(--accent)" aria-hidden="true">
+      <path d="M2 29V3h7l14 16V3h7v26h-7L9 13v16Z"/>
+      <path opacity=".42" fill="var(--selected)" d="M9 13 2 5l7 16Zm14 6 7 8-7-16Z"/>
     </svg>
-    Nexora<span>AI Assistant</span>
+    Nexora
   </div>
-  <button id="theme" type="button" aria-label="Dark mode" aria-pressed="false" title="Toggle theme">
+  <button id="theme" type="button" aria-label="Dark mode" aria-pressed="true" title="Toggle theme">
     <svg class="icon moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg>
     <svg class="icon sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>
   </button>
@@ -368,61 +55,81 @@
 <div class="scroll" id="scroll">
   <main>
     <div class="intro">
-      <svg class="mascot" viewBox="0 0 200 150" aria-hidden="true">
-        <defs>
-          <radialGradient id="shell" cx=".37" cy=".14" r=".86">
-            <stop stop-color="#ffcd83"/><stop offset=".45" stop-color="#ff913d"/>
-            <stop offset=".82" stop-color="#ff6420"/><stop offset="1" stop-color="#e4490e"/>
-          </radialGradient>
-          <linearGradient id="screen" x2=".35" y2="1">
-            <stop stop-color="#61606a"/><stop offset=".5" stop-color="#2c282e"/><stop offset="1" stop-color="#18161c"/>
-          </linearGradient>
-          <radialGradient id="shadow"><stop stop-color="#bd531b" stop-opacity=".23"/><stop offset="1" stop-color="#d16423" stop-opacity="0"/></radialGradient>
-          <path id="spark" d="M0 -13Q1 -2 11 0Q1 2 0 13Q-1 2 -11 0Q-1 -2 0 -13"/>
-        </defs>
-        <ellipse fill="url(#shadow)" cx="100" cy="141" rx="56" ry="7"/>
-        <use href="#spark" transform="translate(26 52)" fill="#ff8938"/>
-        <use href="#spark" transform="translate(175 34) scale(.78)" fill="#fa6026"/>
-        <use href="#spark" transform="translate(181 99) scale(.5)" fill="#ffad49"/>
-        <g transform="rotate(-7 100 80)">
-          <path d="M102 40q1-14 13-21" fill="none" stroke="#e95b19" stroke-width="5"/>
-          <circle cx="118" cy="16" r="9" fill="url(#shell)"/>
-          <rect x="34" y="67" width="132" height="36" rx="16" fill="url(#shell)"/>
-          <rect x="43" y="33" width="114" height="94" rx="44" fill="url(#shell)"/>
-          <path d="M58 56Q70 35 102 38" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="4" stroke-linecap="round"/>
-          <rect x="52" y="55" width="95" height="61" rx="30" fill="#b53605" stroke="#ffad66" stroke-width="2"/>
-          <rect x="54" y="58" width="91" height="56" rx="28" fill="url(#screen)"/>
-          <path d="M80 78v11m39-11v11" stroke="#fff9ea" stroke-width="8" stroke-linecap="round"/>
-          <path d="M93 93q6.5 8 13 0" stroke="#fff9ea" stroke-width="3.5" fill="none" stroke-linecap="round"/>
-        </g>
-      </svg>
-      <h1>How can I help you today?</h1>
-      <p>Try a prompt below or write your own.</p>
+      <canvas id="horizon" width="3200" height="800" aria-hidden="true"></canvas>
+      <img class="symbol" src="./nexora.svg" width="62" height="62" alt="">
+      <h1><span>How can I help you</span> <em>today?</em></h1>
+      <p></p>
     </div>
 
     <button id="earlier" type="button" hidden>Load earlier messages</button>
     <div id="chatBox" role="log" aria-label="Chat messages" aria-relevant="additions text"></div>
 
+    <form id="chatForm">
+      <textarea id="userInput" rows="1" aria-label="Prompt" placeholder="Ask Nexora anything…" autocomplete="off" required></textarea>
+      <input id="recording" type="file" aria-label="Audio recording" accept=".wav,.mp3,.ogg,.flac,.webm,.m4a" hidden disabled required>
+      <div class="toolbar">
+        <div id="modes" role="group" aria-label="Choose a service">
+          <button type="button" value="chat" title="Chat" aria-pressed="true">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11a9 9 0 0 1-9 9 10 10 0 0 1-4.1-.9L3 21l1.5-5.1A9 9 0 1 1 21 11Z"/></svg>
+            <span>Chat</span>
+          </button>
+          <button type="button" value="text-to-image" title="Image" aria-pressed="false">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m3 18 5-5 4 4 5-6 4 5"/></svg>
+            <span>Image</span>
+          </button>
+          <button type="button" value="voice-to-text" title="Transcribe" aria-pressed="false">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/></svg>
+            <span>Transcribe</span>
+          </button>
+          <button type="button" value="text-to-pdf" title="PDF" aria-pressed="false">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8ZM14 2v6h6M8 12h8M8 16h6"/></svg>
+            <span>PDF</span>
+          </button>
+        </div>
+        <select id="style" aria-label="Image style" hidden>
+          <option value="auto">Auto style</option>
+          <option value="watercolor">Watercolor</option>
+          <option value="photography">Photography</option>
+          <option value="illustration">Illustration</option>
+          <option value="pixel-art">Pixel art</option>
+        </select>
+        <div class="actions">
+          <button id="cancelRecording" type="button" aria-label="Discard recording" title="Discard recording" hidden>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+          <button id="record" type="button" aria-pressed="false" aria-label="Dictate message" title="Dictate message" hidden>
+            <svg class="icon mic" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8"/>
+            </svg>
+            <svg class="icon stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>
+          </button>
+          <button id="sendButton" type="submit" aria-label="Send prompt">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
+          </button>
+        </div>
+      </div>
+    </form>
+
     <div id="questions" role="group" aria-label="Suggested prompts">
-      <button class="question" type="button" style="--ink:#d75217;--tint:#fff0e6">
+      <button class="question" type="button">
         <svg class="icon tile" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 17 14-14a2.8 2.8 0 0 1 4 4L7 21l-5 1ZM15 5l4 4M13 21h8"/></svg>
-        <span><strong>Creative writing</strong><span class="query">Write a haiku about rain.</span></span>
         <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><path id="diagonal" d="M6 18 18 6M6 6h12v12"/></svg>
+        <span><strong>Creative writing</strong><span class="query">Write a short poem about the first rain.</span></span>
       </button>
-      <button class="question" type="button" style="--ink:#326ade;--tint:#eaf1ff">
+      <button class="question" type="button">
         <svg class="icon tile" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14"/></svg>
-        <span><strong>Learn something</strong><span class="query">Why is the sky blue?</span></span>
         <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><use href="#diagonal"/></svg>
+        <span><strong>Explain a concept</strong><span class="query">Why does the sky turn red at sunset?</span></span>
       </button>
-      <button class="question" type="button" style="--ink:#8852d7;--tint:#f2ecff">
+      <button class="question" type="button">
         <svg class="icon tile" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9H9ZM9 20h6m-5 3h4"/></svg>
-        <span><strong>Brainstorm ideas</strong><span class="query">Suggest five weekend projects.</span></span>
         <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><use href="#diagonal"/></svg>
+        <span><strong>Brainstorm ideas</strong><span class="query">Suggest five weekend project ideas.</span></span>
       </button>
-      <button class="question" type="button" style="--ink:#138362;--tint:#e3f7ef">
+      <button class="question" type="button">
         <svg class="icon tile" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h12M8 2v3m3 0q-2 8-8 11M5 9q2 4 6 6m1 6 5-12 5 12m-8-4h6"/></svg>
-        <span><strong>Translate</strong><span class="query">Say “Good morning” in French.</span></span>
         <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><use href="#diagonal"/></svg>
+        <span><strong>Translate</strong><span class="query">How do I say “Good morning” in French?</span></span>
       </button>
     </div>
   </main>
@@ -433,38 +140,7 @@
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4ZM8 8h8m-8 4h5"/></svg>
     Suggested prompts
   </button>
-  <div class="toolbar">
-    <div id="modes" role="group" aria-label="Choose a service">
-      <button type="button" value="chat" aria-pressed="true">Chat</button>
-      <button type="button" value="text-to-image" aria-pressed="false">Image</button>
-      <button type="button" value="voice-to-text" aria-pressed="false">Transcribe</button>
-      <button type="button" value="text-to-pdf" aria-pressed="false">PDF</button>
-    </div>
-    <select id="style" aria-label="Image style" hidden>
-      <option value="auto">Auto style</option>
-      <option value="watercolor">Watercolor</option>
-      <option value="photography">Photography</option>
-      <option value="illustration">Illustration</option>
-      <option value="pixel-art">Pixel art</option>
-    </select>
-  </div>
-  <form id="chatForm">
-    <textarea id="userInput" rows="1" aria-label="Prompt" placeholder="Message Nexora…" autocomplete="off" required></textarea>
-    <input id="recording" type="file" aria-label="Audio recording" accept=".wav,.mp3,.ogg,.flac,.webm,.m4a" hidden disabled required>
-    <button id="cancelRecording" type="button" aria-label="Discard recording" title="Discard recording" hidden>
-      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
-    </button>
-    <button id="record" type="button" aria-pressed="false" aria-label="Dictate message" title="Dictate message" hidden>
-      <svg class="icon mic" viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8"/>
-      </svg>
-      <svg class="icon stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>
-    </button>
-    <button id="sendButton" type="submit" aria-label="Send prompt">
-      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
-    </button>
-  </form>
-  <p role="status">Chat history is saved on the server for this browser. Check important details.</p>
+  <p role="status">Chats are saved for this browser. Web searches and live questions may send search terms to Exa.</p>
 </footer>
 </div>
 
@@ -485,6 +161,7 @@
   const compact = window.matchMedia("(max-width: 980px)");
   const earlier = document.getElementById("earlier");
   let conversationId = "";
+  let dictated = false;
   let firstTurn = 1;
   const theme = document.getElementById("theme");
   const input = document.getElementById("userInput");
@@ -500,10 +177,10 @@
   const modes = document.querySelectorAll("#modes button");
   const hint = document.querySelector("footer p");
   const defaultHint = hint.textContent;
-  const heading = document.querySelector("h1");
+  const heading = document.querySelector("h1 span");
   const intro = document.querySelector(".intro p");
   const services = {
-    chat: ["How can I help you today?", "Try a prompt below or write your own.", "Message Nexora…"],
+    chat: ["How can I help you", "", "Ask Nexora anything…"],
     "text-to-image": ["What should I draw?", "Describe a scene and choose an image style.", "Describe your image…"],
     "voice-to-text": ["Transcribe a recording", "Choose an audio file to turn into an editable chat message.", ""],
     "text-to-pdf": ["Create a PDF", "Paste your text. Line breaks are preserved.", "Enter the text for your PDF…"]
@@ -522,10 +199,11 @@
     showQuestions(mode === "chat" && !chatting);
     suggest.hidden = mode !== "chat" || !chatting;
     [heading.textContent, intro.textContent, input.placeholder] = services[mode];
+    heading.nextElementSibling.hidden = mode !== "chat";
     send.setAttribute("aria-label", mode === "chat" ? "Send prompt" : heading.textContent);
-    hint.textContent = isVoice ? "Transcribe up to 10 MB with Gemini. Review the text before sending it to chat."
-      : mode === "text-to-image" ? "Images are generated locally on this Mac. The first image may take a little longer."
-      : mode === "text-to-pdf" ? "Up to 2,000 characters. Press Enter for a new line." : defaultHint;
+    hint.textContent = isVoice ? "Gemini transcribes up to 10 MB. Only the text you send is saved in chat."
+      : mode === "text-to-image" ? "Images are generated locally and saved in this chat. Gemini can use the prompt and style."
+      : mode === "text-to-pdf" ? "Up to 2,000 characters. PDFs are saved in this chat. Gemini can use the source text." : defaultHint;
   }
 
   for (const button of modes) button.onclick = () => selectMode(button.value);
@@ -565,6 +243,7 @@
       if (mode !== "chat") selectMode("chat");
       recording.value = "";
       input.value += (input.value && !/\s$/.test(input.value) ? " " : "") + transcript;
+      dictated = true;
       input.focus();
       input.setSelectionRange(input.value.length, input.value.length);
       input.scrollTop = input.scrollHeight;
@@ -697,16 +376,25 @@
     else sessionStorage.removeItem("nexora.chat");
   }
 
+  function setChatting(active) {
+    if (scrollArea.classList.contains("chatting") === active) return;
+    scrollArea.classList.toggle("chatting", active);
+    // Keep one composer. Dock it below the message log after the first request.
+    if (active) suggest.after(form);
+    else questions.before(form);
+  }
+
   function clearChat() {
-    for (const link of chatBox.querySelectorAll("a[download]")) URL.revokeObjectURL(link.href);
+    for (const link of chatBox.querySelectorAll('a[download][href^="blob:"]')) URL.revokeObjectURL(link.href);
     chatBox.replaceChildren();
     earlier.hidden = true;
-    scrollArea.classList.remove("chatting");
+    setChatting(false);
     form.reset();
     style.value = "auto";
     selectMode("chat");
     scrollArea.scrollTop = 0;
     input.value = "";
+    dictated = false;
     input.focus();
   }
 
@@ -734,14 +422,18 @@
       if (!older) {
         clearChat();
         selectConversation(id);
-        scrollArea.classList.add("chatting");
+        setChatting(true);
         selectMode("chat");
       }
       const height = scrollArea.scrollHeight;
       const batch = document.createDocumentFragment();
       for (const turn of turns) {
-        addMessage(turn.userMessage, "user", batch, turn.sentAt);
-        addMessage(turn.assistantMessage, "bot", batch, turn.answeredAt);
+        addMessage(turn.userMessage, turn.transcribed ? "user transcribed" : "user", batch, turn.sentAt);
+        const reply = addMessage(turn.assistantMessage, "bot", batch, turn.answeredAt);
+        if (turn.attachmentType) {
+          const file = "/api/conversations/" + encodeURIComponent(id) + "/turns/" + encodeURIComponent(turn.id) + "/file";
+          showDownload(reply, file, turn.attachmentType === "image", turn.imageStyle);
+        }
       }
       chatBox.prepend(batch);
       firstTurn = turns[0]?.turnNumber || 1;
@@ -793,37 +485,50 @@
     }
   }
 
-  function showDownload(reply, blob, image) {
+  function showDownload(reply, url, image, imageStyle, filename = "") {
+    const attachment = document.createElement("span");
+    attachment.className = "attachment";
+    const open = document.createElement("a");
+    open.href = url;
+    open.target = "_blank";
+    open.rel = "noopener noreferrer";
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = image ? (blob.type === "image/jpeg" ? "nexora.jpg" : "nexora.png") : "nexora.pdf";
+    link.href = url.startsWith("blob:") ? url : url + "?download=true";
+    link.download = filename;
     link.textContent = image ? "Download image" : "Download PDF";
     if (image) {
       const preview = document.createElement("img");
-      preview.src = link.href;
-      preview.alt = "Generated image";
-      link.prepend(preview);
+      preview.loading = "lazy";
+      preview.width = preview.height = 768;
+      preview.src = url;
+      preview.alt = "Open generated image" + (imageStyle && imageStyle !== "auto" ? " (" + imageStyle + ")" : "");
+      open.className = "preview";
+      open.append(preview);
+    } else {
+      open.textContent = "Open PDF";
     }
-    reply.replaceChildren(link);
+    attachment.append(open, link);
+    reply.replaceChildren(attachment);
   }
 
-  async function ask(query) {
+  async function ask(query, transcribed = false) {
     if (!query || send.disabled) return;
     const image = mode === "text-to-image";
     const pdf = mode === "text-to-pdf";
     const path = "/api/" + mode + (image ? "?style=" + encodeURIComponent(style.value) : "");
     const headers = { "Content-Type": "text/plain;charset=UTF-8" };
+    if (conversationId) headers["X-Conversation-Id"] = conversationId;
     if (mode === "chat") {
       headers.Accept = "text/event-stream";
-      if (conversationId) headers["X-Conversation-Id"] = conversationId;
+      if (transcribed) headers["X-Transcribed"] = "true";
       hint.textContent = defaultHint;
     }
 
     setBusy(true);
-    scrollArea.classList.add("chatting");
+    setChatting(true);
     showQuestions(false);
     suggest.hidden = true;
-    addMessage(query, "user");
+    addMessage(query, transcribed ? "user transcribed" : "user");
     const reply = addMessage(image ? "Creating your image locally…" : "Working on your request…", "bot pending");
     reply.setAttribute("aria-busy", "true");
     scrollArea.scrollTop = scrollArea.scrollHeight;
@@ -832,21 +537,24 @@
       const response = await fetch(path, { method: "POST", headers, body: query });
       if (!response.ok) {
         const error = await response.json().catch(() => ({}));
-        reply.textContent = mode === "chat" && response.status === 409 ? "This chat changed in another tab. Refresh and try again."
-          : mode === "chat" && response.status === 404 ? "This chat is unavailable. Start a new chat."
+        reply.textContent = response.status === 409 ? "This chat changed in another tab. Refresh and try again."
+          : response.status === 404 ? "This chat is unavailable. Start a new chat."
           : error.error || "Could not complete your request. Please try again.";
         return;
       }
+      let id;
       if (image || pdf) {
         const blob = await response.blob();
         if (!blob.size || !(image ? ["image/png", "image/jpeg"].includes(blob.type) : blob.type === "application/pdf")) {
           throw new Error("Unexpected file format");
         }
-        showDownload(reply, blob, image);
+        const filename = pdf ? "nexora.pdf" : blob.type === "image/jpeg" ? "nexora.jpg" : "nexora.png";
+        showDownload(reply, URL.createObjectURL(blob), image, style.value, filename);
+        id = response.headers.get("X-Conversation-Id");
       } else {
         const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
         const output = document.createTextNode("");
-        const id = await readChatStream(response, status => reply.textContent = status, async (text, first) => {
+        id = await readChatStream(response, status => reply.textContent = status, async (text, first) => {
           const follow = scrollArea.scrollHeight - scrollArea.scrollTop - scrollArea.clientHeight < 60;
           if (first) {
             reply.classList.remove("pending");
@@ -857,11 +565,11 @@
           // Let the browser paint even when several events arrive in a single read.
           if (!document.hidden && !reducedMotion.matches) await new Promise(requestAnimationFrame);
         });
-        if (id) {
-          rememberChat(id, query, Date.now());
-          selectConversation(id);
-          historyList.scrollTop = 0;
-        }
+      }
+      if (id) {
+        rememberChat(id, query, Date.now());
+        selectConversation(id);
+        historyList.scrollTop = 0;
       }
     } catch {
       reply.textContent = mode === "chat" ? "The reply was interrupted. Check your chat history or try again."
@@ -882,6 +590,10 @@
     button.onclick = () => ask(button.querySelector(".query").textContent);
   }
 
+  input.oninput = () => {
+    if (!input.value.trim()) dictated = false;
+  };
+
   input.onkeydown = event => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing && mode !== "text-to-pdf") {
       event.preventDefault();
@@ -898,8 +610,10 @@
     }
     if (!input.value.trim()) return;
     const query = mode === "text-to-pdf" ? input.value : input.value.trim();
+    const transcribed = mode === "chat" && dictated;
     input.value = "";
-    ask(query);
+    dictated = false;
+    ask(query, transcribed);
   };
 
   loadChats();

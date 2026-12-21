@@ -1,4 +1,5 @@
 const stages = {
+  LOOKING_UP: "Looking up sources…",
   GENERATING: "Waiting for Gemini…",
   WRITING: "Writing a reply…",
   REVIEWING: "Checking the reply…",

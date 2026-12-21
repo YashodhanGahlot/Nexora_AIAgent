@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-32 -32 64 64">
+  <defs>
+    <linearGradient id="emerald" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#bafde1"/>
+      <stop offset=".5" stop-color="#6cdda3"/>
+      <stop offset="1" stop-color="#139b64"/>
+    </linearGradient>
+    <path id="blade" d="M-3-3C-4-13-3-24 1-31Q7-30 10-28C4-22 1-12 0-5Z"/>
+    <g id="quarter"><use href="#blade"/><use href="#blade" transform="rotate(30)"/><use href="#blade" transform="rotate(60)"/></g>
+  </defs>
+  <g fill="url(#emerald)">
+    <use href="#quarter"/><use href="#quarter" transform="rotate(90)"/>
+    <use href="#quarter" transform="rotate(180)"/><use href="#quarter" transform="rotate(270)"/>
+  </g>
+</svg>
