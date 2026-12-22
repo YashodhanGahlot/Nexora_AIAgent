@@ -6,7 +6,6 @@
   <title>Nexora AI Assistant</title>
   <link rel="icon" href="./nexora.svg">
   <link rel="stylesheet" href="./nexora.css">
-  <script type="module" src="./horizon.js"></script>
 </head>
 <body>
 <dialog id="historyPanel" aria-labelledby="historyTitle">
@@ -36,10 +35,7 @@
     </svg>
   </button>
   <div class="brand">
-    <svg viewBox="0 0 32 32" fill="var(--accent)" aria-hidden="true">
-      <path d="M2 29V3h7l14 16V3h7v26h-7L9 13v16Z"/>
-      <path opacity=".42" fill="var(--selected)" d="M9 13 2 5l7 16Zm14 6 7 8-7-16Z"/>
-    </svg>
+    <img src="./nexora.svg" width="24" height="24" alt="">
     Nexora
   </div>
   <button id="theme" type="button" aria-label="Dark mode" aria-pressed="true" title="Toggle theme">
@@ -55,9 +51,8 @@
 <div class="scroll" id="scroll">
   <main>
     <div class="intro">
-      <canvas id="horizon" width="3200" height="800" aria-hidden="true"></canvas>
-      <img class="symbol" src="./nexora.svg" width="62" height="62" alt="">
-      <h1><span>How can I help you</span> <em>today?</em></h1>
+      <img class="landscape" src="./landscape.svg" width="228" height="96" alt="">
+      <h1>How can I help today?</h1>
       <p></p>
     </div>
 
@@ -65,7 +60,7 @@
     <div id="chatBox" role="log" aria-label="Chat messages" aria-relevant="additions text"></div>
 
     <form id="chatForm">
-      <textarea id="userInput" rows="1" aria-label="Prompt" placeholder="Ask Nexora anything…" autocomplete="off" required></textarea>
+      <textarea id="userInput" rows="1" aria-label="Prompt" placeholder="Ask anything…" autocomplete="off" required></textarea>
       <input id="recording" type="file" aria-label="Audio recording" accept=".wav,.mp3,.ogg,.flac,.webm,.m4a" hidden disabled required>
       <div class="toolbar">
         <div id="modes" role="group" aria-label="Choose a service">
@@ -112,24 +107,20 @@
 
     <div id="questions" role="group" aria-label="Suggested prompts">
       <button class="question" type="button">
-        <svg class="icon tile" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 17 14-14a2.8 2.8 0 0 1 4 4L7 21l-5 1ZM15 5l4 4M13 21h8"/></svg>
-        <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><path id="diagonal" d="M6 18 18 6M6 6h12v12"/></svg>
-        <span><strong>Creative writing</strong><span class="query">Write a short poem about the first rain.</span></span>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 17 14-14a2.8 2.8 0 0 1 4 4L7 21l-5 1ZM15 5l4 4M13 21h8"/></svg>
+        <span class="query">Write a short poem about the first rain.</span>
       </button>
       <button class="question" type="button">
-        <svg class="icon tile" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14"/></svg>
-        <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><use href="#diagonal"/></svg>
-        <span><strong>Explain a concept</strong><span class="query">Why does the sky turn red at sunset?</span></span>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14"/></svg>
+        <span class="query">Why does the sky turn red at sunset?</span>
       </button>
       <button class="question" type="button">
-        <svg class="icon tile" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9H9ZM9 20h6m-5 3h4"/></svg>
-        <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><use href="#diagonal"/></svg>
-        <span><strong>Brainstorm ideas</strong><span class="query">Suggest five weekend project ideas.</span></span>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9H9ZM9 20h6m-5 3h4"/></svg>
+        <span class="query">Suggest five weekend project ideas.</span>
       </button>
       <button class="question" type="button">
-        <svg class="icon tile" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h12M8 2v3m3 0q-2 8-8 11M5 9q2 4 6 6m1 6 5-12 5 12m-8-4h6"/></svg>
-        <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><use href="#diagonal"/></svg>
-        <span><strong>Translate</strong><span class="query">How do I say “Good morning” in French?</span></span>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h12M8 2v3m3 0q-2 8-8 11M5 9q2 4 6 6m1 6 5-12 5 12m-8-4h6"/></svg>
+        <span class="query">How do I say “Good morning” in French?</span>
       </button>
     </div>
   </main>

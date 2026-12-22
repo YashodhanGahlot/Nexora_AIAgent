@@ -20,7 +20,7 @@ const record = document.getElementById("record");
 const style = document.getElementById("style");
 const modes = document.querySelectorAll("#modes button");
 const hint = document.querySelector("footer p");
-const heading = document.querySelector("h1 span");
+const heading = document.querySelector("h1");
 const intro = document.querySelector(".intro p");
 
 const services = {
@@ -85,7 +85,6 @@ function selectMode(value) {
   const chatting = scrollArea.classList.contains("chatting");
   showQuestions(isChat && !chatting);
   suggest.hidden = !isChat || !chatting;
-  heading.nextElementSibling.hidden = !isChat;
   heading.textContent = service.heading;
   intro.textContent = service.intro;
   input.placeholder = service.placeholder;
