@@ -15,6 +15,19 @@ record MediaGuardrails(InputGuardrails input, OutputGuardrails output) {
 
     void checkImagePrompt(String prompt) {
         checkInput(prompt);
+        checkExplicit(prompt);
+    }
+
+    // The style instructions added by MCP can extend a valid 2,000-character prompt.
+    void checkPreparedImagePrompt(String prompt) {
+        if (prompt == null || prompt.length() > 2200 || !input.safeSource(prompt) || output.blocks(prompt)) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT,
+                    "The prepared image prompt failed the safety checks.");
+        }
+        checkExplicit(prompt);
+    }
+
+    private void checkExplicit(String prompt) {
         String normalized = Normalizer.normalize(prompt, Normalizer.Form.NFKC).replaceAll("\\p{Cf}", "");
         if (EXPLICIT.matcher(normalized).find()) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT,

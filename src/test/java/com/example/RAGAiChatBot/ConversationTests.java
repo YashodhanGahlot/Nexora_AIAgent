@@ -3,15 +3,13 @@ package com.example.RAGAiChatBot;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.model.ChatResponse;
-import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.google.genai.GoogleGenAiChatModel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import reactor.core.publisher.Flux;
 import tools.jackson.databind.json.JsonMapper;
@@ -29,6 +27,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import static com.example.RAGAiChatBot.support.ModelResponses.APPROVE;
+import static com.example.RAGAiChatBot.support.ModelResponses.reply;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
@@ -39,7 +39,6 @@ import static org.mockito.Mockito.doReturn;
 @SpringBootTest(properties = "server.address=127.0.0.1", webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ConversationTests {
     private static final String HEADER = "X-Conversation-Id";
-    private static final String APPROVE = "{\"approved\":true,\"feedback\":\"\"}";
     private final JsonMapper json = JsonMapper.builder().build();
     private final HttpClient browser = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
     private final List<Prompt> answers = new CopyOnWriteArrayList<>();
@@ -50,6 +49,7 @@ class ConversationTests {
     private CountDownLatch releaseSummary = new CountDownLatch(0);
 
     @LocalServerPort int port;
+    @MockitoBean LookupPlanner planner;
     @MockitoSpyBean GoogleGenAiChatModel model;
     @Autowired ConversationSummaryRepository repository;
     @Autowired ConversationMemory memory;
@@ -256,9 +256,5 @@ class ConversationTests {
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/conversations" + path))
                 .timeout(Duration.ofSeconds(10)).build();
         return client.send(request, HttpResponse.BodyHandlers.ofString());
-    }
-
-    private static ChatResponse reply(String text) {
-        return new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
     }
 }

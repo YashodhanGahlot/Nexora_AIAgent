@@ -22,6 +22,7 @@ public record TextToImageService(MediaGuardrails guardrails, MediaToolsClient to
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported image style.");
         }
         String prepared = tools.imagePrompt(prompt, style);
+        guardrails.checkPreparedImagePrompt(prepared);
         byte[] data = images.generate(prepared);
         if (data.length > PNG.length && Arrays.equals(data, 0, PNG.length, PNG, 0, PNG.length)) {
             return new Image(data, MediaType.IMAGE_PNG);

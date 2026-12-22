@@ -1,5 +1,6 @@
 package com.example.RAGAiChatBot;
 
+import com.google.genai.errors.ClientException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,6 +20,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import reactor.core.publisher.Flux;
 import tools.jackson.databind.json.JsonMapper;
@@ -29,8 +31,11 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 
+import static com.example.RAGAiChatBot.support.ModelResponses.APPROVE;
+import static com.example.RAGAiChatBot.support.ModelResponses.reply;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
@@ -45,7 +50,6 @@ import static org.mockito.Mockito.verify;
 class ResponseEvaluatorTests {
 
     private static final String QUESTION = "Explain the water cycle in one sentence.";
-    private static final String APPROVE = "{\"approved\":true,\"feedback\":\"\"}";
     private static final String REJECT = "{\"approved\":false,\"feedback\":\"Include evaporation.\"}";
 
     @Autowired
@@ -54,6 +58,7 @@ class ResponseEvaluatorTests {
     @LocalServerPort
     int port;
 
+    @MockitoBean LookupPlanner planner;
     @MockitoSpyBean
     GoogleGenAiChatModel model;
 
@@ -80,7 +85,7 @@ class ResponseEvaluatorTests {
         assertThat(options.getToolCallbacks()).isNullOrEmpty();
         assertThat(options.getToolChoice()).isNull();
         assertThat(options.getGoogleSearchRetrieval()).isFalse();
-        assertThat(options.getModel()).isEqualTo("gemini-3.6-flash");
+        assertThat(options.getModel()).isEqualTo("gemini-3.5-flash-lite");
         var review = ArgumentCaptor.forClass(Prompt.class);
         verify(model).call(review.capture());
         var reviewOptions = (GoogleGenAiChatOptions) review.getValue().getOptions();
@@ -256,6 +261,25 @@ class ResponseEvaluatorTests {
     }
 
     @Test
+    void reportsReviewTimeoutWithoutSavingOrDisclosingTheDraft() {
+        doThrow(new RuntimeException(new TimeoutException("private timeout detail"))).when(model).call(any(Prompt.class));
+        var reply = service.ask(QUESTION, "test", null).block(Duration.ofSeconds(5));
+        assertThat(reply.text()).contains("too long").doesNotContain("Unverified", "private timeout detail");
+        assertThat(reply.conversationId()).isNull();
+    }
+
+    @Test
+    void reportsRateLimitsWithoutRetryingOrReviewing() {
+        doThrow(new ClientException(429, "RESOURCE_EXHAUSTED", "private quota detail"))
+                .when(model).stream(any(Prompt.class));
+        var reply = service.ask(QUESTION, "test", null).block(Duration.ofSeconds(5));
+        assertThat(reply.text()).contains("request limit").doesNotContain("private quota detail");
+        assertThat(reply.conversationId()).isNull();
+        verify(model).stream(any(Prompt.class));
+        verify(model, never()).call(any(Prompt.class));
+    }
+
+    @Test
     void failsClosedOnReviewError() {
         doThrow(new IllegalStateException("private error")).when(model).call(any(Prompt.class));
         assertThat(response()).containsExactly(ResponseEvaluator.FALLBACK);
@@ -271,9 +295,5 @@ class ResponseEvaluatorTests {
 
     private List<String> response() {
         return service.ask(QUESTION, "test", null).map(ChatService.Reply::text).flux().collectList().block(Duration.ofSeconds(10));
-    }
-
-    private static ChatResponse reply(String text) {
-        return new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
     }
 }

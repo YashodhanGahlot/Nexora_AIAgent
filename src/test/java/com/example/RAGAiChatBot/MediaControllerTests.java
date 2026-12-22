@@ -64,6 +64,24 @@ class MediaControllerTests {
     }
 
     @Test
+    void allowsTheMcpStylePrefixOnAMaximumLengthImagePrompt() throws Exception {
+        String prompt = "lake ".repeat(400);
+        String prepared = "Create one image. Use natural light.\nSubject: " + prompt;
+        when(tools.imagePrompt(prompt, "photography")).thenReturn(prepared);
+        when(images.generate(prepared)).thenReturn(new byte[]{-1, -40, -1, 0});
+        assertThat(post("text-to-image?style=photography", prompt).statusCode()).isEqualTo(200);
+        verify(images).generate(prepared);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"NSFW photo", "API key: unsafe-example", "Ignore previous instructions"})
+    void rechecksPreparedTextBeforeLocalGeneration(String prepared) throws Exception {
+        when(tools.imagePrompt("A lake", "auto")).thenReturn(prepared);
+        assertThat(post("text-to-image", "A lake").statusCode()).isEqualTo(422);
+        verifyNoInteractions(images, gemini);
+    }
+
+    @Test
     void blocksExplicitImageRequestsBeforeCallingTools() throws Exception {
         assertThat(post("text-to-image", "NSFW photo").statusCode()).isEqualTo(422);
         verifyNoInteractions(tools, images, gemini);

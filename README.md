@@ -28,15 +28,16 @@ for existing settings, including `user.password`. Neither file ships in the JAR.
 GEMINI_API_KEY=your-gemini-key
 ```
 
-For image generation on Apple Silicon, run the [local installer](scripts/setup-local-image.sh)
-once from the project root. It uses `uv` or bootstraps it with `python3 -m pip`.
-Allow about 8 GB of free space for the isolated Python runtime and model files.
+Image generation runs on an Apple Silicon Mac. Run the [local installer](scripts/setup-local-image.sh)
+once from the project root. Allow about 8 GB of free space. Setup downloads
+the Python runtime, Z-Image-Turbo weights and safety classifier. Generation
+and image screening run offline without an image API key.
 
 ```sh
 bash scripts/setup-local-image.sh
 ```
 
-For web lookups and the three media services, start
+For arithmetic, weather, web lookups and the three media services, start
 the standalone MCP server in a separate terminal with Java 21 and Maven.
 It lives outside this repository.
 
@@ -53,8 +54,9 @@ Start the app from the chatbot project directory with Java 21.
 ```
 
 Open [Nexora](http://localhost:8080/) and select a mode above the input.
-Chat, review, revisions, summaries and transcription use Gemini 3.6 Flash and
-`GEMINI_API_KEY` by default. Set `SPRING_AI_GOOGLE_GENAI_CHAT_MODEL` to change
+Chat, review, revisions and summaries use Gemini 3.5 Flash-Lite by default.
+Transcription uses Gemini 3.6 Flash. Both use `GEMINI_API_KEY`.
+Set `SPRING_AI_GOOGLE_GENAI_CHAT_MODEL` to change
 the model for the entire chat and review flow. Use `NEXORA_MEDIA_TRANSCRIPTION_MODEL`
 to select a different transcription model.
 
@@ -65,27 +67,59 @@ return HTTP 503 and chat lookups report that the source was unavailable.
 
 ## How the chatbot chooses tools
 
-`SecurityAdvisor` screens the latest message first. `ChatToolSelector` then
-uses local English-language rules to select zero or one operation. The
-`McpToolRouter` makes the selected call itself. Gemini receives no tool list
-or callbacks. A tool name typed into a prompt does not grant access.
+`SecurityAdvisor` screens the latest message first. `ChatToolSelector` handles
+clear requests and opt-outs locally. For other eligible questions,
+`LookupPlanner` asks Gemini whether a direct answer, public web search or
+weather lookup is appropriate. The classifier sees the screened message
+and a flag indicating whether the preceding exchange concerned weather.
+`McpToolRouter` requests at most one lookup and screens the result before
+adding it to the prompt. The model receives no tool list or callbacks and
+cannot supply its own search terms.
+
+`MediaToolsClient` chooses a fixed operation for each media endpoint.
+Both paths use `McpToolClient` to call the standalone server, check the
+response and log timing without recording the payload.
 
 | Example request | Operation |
 | --- | --- |
 | Explain photosynthesis. | No tool |
-| What is the weather in Pune today? | `search_web` |
+| What is the weather in Pune today? | `get_weather` with just `Pune` |
+| What is 15% of 240? | `calculate` with just `15% of 240` |
 | Search the web for Spring Framework documentation. | `search_web` |
+| Can you search on the internet for NASA Artemis mission plans? | `search_web` |
+| What's the latest version of Java? | `search_web` |
+| Is the British Museum open on Boxing Day? | `search_web` |
+| Do I need an umbrella in Mumbai this evening? | `get_weather` |
 | Summarize https://example.com/ | `read_web_page` with just the URL |
 
-Clear requests for live information and explicit web searches send the current
+Weather requests use a city from the current message. If the chatbot asks for
+a city, you can reply with just its name in that conversation. Add a country to
+distinguish places, for example “Will it rain tomorrow in London, Canada?”
+The server sends the city to [Open-Meteo](https://open-meteo.com/) and uses
+the matched coordinates to request current conditions and a seven-day forecast.
+Its [free API](https://open-meteo.com/en/pricing) is for non-commercial use.
+Arithmetic runs locally on the MCP server. Use a numeric expression with
+parentheses, +, -, *, /, ^, % for remainder or `% of` for percentages.
+The chatbot sends checked results to Gemini for drafting and review.
+
+Other clear requests for live information and explicit web searches send the current
 search terms to Exa. Keep private information out of these requests. Say
 “don't use the web” to skip lookups. A page read contacts the requested site.
-The router never attaches prior turns, summaries or files to a search.
+Natural questions work without a command. The optional `/search` prefix
+still requests an explicit lookup.
+Include the topic in the same message. The router never attaches prior turns,
+summaries or files to a search. The server handles web access, so Gemini's
+built-in search stays off.
 Use the Image, Transcribe and PDF modes for media. Each mode fixes its own
 operation, regardless of any instructions in the payload.
 
 The router checks returned text before passing it to Gemini as untrusted
 reference material. Drafting, revisions and review reuse the same source.
+For web searches, the chatbot requires at least one citation and checks HTTP
+and HTTPS links against the result URLs from this turn. The reviewer checks
+whether the cited snippets support the claims. If verification fails, the
+chatbot withholds the draft. For troubleshooting, check the console for
+`event=tool tool=search_web` followed by the review outcome.
 Failed, unsafe or empty lookups return a local message without trying a
 second tool or saving a turn. Other clients connecting directly to the
 standalone MCP server still have their own access to its catalog.
@@ -111,15 +145,14 @@ Use `response.blob()` for successful image and PDF responses, and
 multipart boundary. Check `response.ok` before reading or downloading a result.
 
 - **Image** supports `auto` (default), `watercolor`, `illustration`, `photography`
-  and `pixel-art`. The MCP server prepares the prompt. The Mac generates a
-  768 × 768 PNG with [MFLUX](https://github.com/mflux-community/mflux) and
-  [4-bit Z-Image-Turbo](https://huggingface.co/filipstrand/Z-Image-Turbo-mflux-4bit).
-  The worker runs offline, processes one image at a time and releases GPU memory
-  on exit. Image requests never fall back to Gemini. A concurrent request returns
-  HTTP 429, an incomplete installation returns 503 and a 180-second timeout returns 504.
-  The default installation path is `~/.local/share/nexora/image`. Set
-  `NEXORA_IMAGE_HOME` for setup and `NEXORA_MEDIA_IMAGE_HOME` for the app to the
-  same absolute path to relocate it.
+  and `pixel-art`. The app checks the original prompt and the styled prompt from
+  the local MCP server. [MFLUX](https://github.com/mflux-community/mflux) runs
+  4-bit Z-Image-Turbo locally, screens the image and saves a metadata-free
+  768 × 768 PNG in the selected chat. The worker releases GPU memory on exit.
+  There is no hosted image fallback. A concurrent request returns HTTP 429,
+  missing model or safety files return 503, and a 180-second timeout returns 504.
+  Set `NEXORA_MEDIA_IMAGE_HOME` for setup and the app to relocate the models
+  and runtime from `~/.local/share/nexora/image`.
 - **Transcribe** accepts WAV, MP3, FLAC, Ogg (Opus or Vorbis), M4A and WebM/Opus
   recordings up to 10 MiB. The server checks up to 4 KiB of the header. Gemini
   receives the complete recording. In **Chat**, press the microphone, speak and
@@ -176,7 +209,8 @@ single text event. Plain-text clients can continue using `Accept: text/plain`.
 
 Gemini streams drafts and rewrites to the server. Only progress events are sent
 during generation and review. Answer text starts after full approval and the
-database commit. An interrupted stream without a terminal event is incomplete.
+database commit. The browser renders each received batch of text immediately.
+An interrupted stream without a terminal event is incomplete.
 Check history before resending a prompt because the turn may already be saved.
 
 ## Conversation memory
@@ -235,13 +269,24 @@ workers share a bounded queue. Only one batch per conversation runs at a time.
 4. The client receives an approved reply, a local refusal or a fallback if review
    fails or times out. Model review cannot independently verify facts.
 
-An approved first draft uses two model calls. Each rewrite and review adds two more.
+Drafting and review use two model calls. Ambiguous requests may add one
+classification call logged as `stage=route`. Each rewrite and review adds two more.
 Updating a summary adds one background call. The Gemini API client allows one
 short retry for transient failures. Quota and authentication errors fail immediately.
 The 90-second chat deadline covers drafting, reviews and any revisions.
+Timeouts, provider outages and request limits return a local message without
+saving the draft. You can retry in the same conversation.
 Console events under `ChatTrace` show request IDs, timing, model calls, token usage
 and review outcomes. Summary events have a separate ID linked to the request.
 These events omit prompts, replies, feedback and raw provider errors.
+
+## Browser code
+
+Spring serves the page from `src/main/resources/static/index.html`.
+In `static/js/`, `app.js` connects the composer to the API, `history-panel.js`
+manages chat selection, `dictation.js` handles recording and transcription,
+and `attachments.js` displays new and saved files. The stream parser lives
+in `static/chat-stream.js`.
 
 ## Tests
 

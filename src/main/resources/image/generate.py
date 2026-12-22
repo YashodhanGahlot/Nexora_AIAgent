@@ -28,10 +28,11 @@ def main():
     del model
     gc.collect()
     mx.clear_cache()
-    if not safe_to_show(image):
+    if image.size != (768, 768) or not safe_to_show(image):
         sys.exit(42)
     # Save only the pixels. MFLUX's metadata would include the prompt.
-    image.save(sys.argv[1], format="PNG")
+    image.info.clear()
+    image.save(sys.argv[1], format="PNG", compress_level=2)
 
 
 if __name__ == "__main__":

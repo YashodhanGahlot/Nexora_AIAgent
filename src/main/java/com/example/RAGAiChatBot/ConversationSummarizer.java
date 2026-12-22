@@ -7,13 +7,14 @@ import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+
+import static com.example.RAGAiChatBot.ModelJson.STRICT_JSON;
 
 @Service
 class ConversationSummarizer {
@@ -29,7 +30,6 @@ class ConversationSummarizer {
             """;
 
     private final ChatClient client;
-    private final JsonMapper json = JsonMapper.builder().build();
     private final ConversationMemory memory;
     private final ConversationSummaryRepository summaries;
     private final InputGuardrails input;
@@ -58,7 +58,7 @@ class ConversationSummarizer {
         Mono.fromCallable(() -> {
             var history = memory.summaryBatch(id, owner, previous, through);
             if (history == null) return null;
-            var data = new UserMessage(json.writeValueAsString(history));
+            var data = new UserMessage(STRICT_JSON.writeValueAsString(history));
             return trace.call("summary", client.prompt().system(INSTRUCTIONS).messages(data));
         }).subscribeOn(workers)
                 .timeout(Duration.ofSeconds(12))

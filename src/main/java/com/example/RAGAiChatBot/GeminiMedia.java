@@ -37,18 +37,11 @@ class GeminiMedia {
 
     String transcribe(byte[] audio, String mimeType) {
         var content = Content.fromParts(Part.fromText(TRANSCRIBE), Part.fromBytes(audio, mimeType));
-        String transcript = generate(content).stream()
-                .flatMap(part -> part.text().stream()).collect(Collectors.joining()).strip();
-        if (transcript.isEmpty()) throw noResult();
-        return transcript;
-    }
-
-    private List<Part> generate(Content input) {
         var config = GenerateContentConfig.builder().responseModalities("TEXT")
                 .httpOptions(HttpOptions.builder().timeout(90_000)).build();
         long start = System.nanoTime();
         try {
-            var result = client.models.generateContent(transcriptionModel, input, config);
+            var result = client.models.generateContent(transcriptionModel, content, config);
             log.info("event=model modality=TEXT totalTokens={} durationMs={}",
                     result.usageMetadata().flatMap(usage -> usage.totalTokenCount()).orElse(null),
                     Duration.ofNanos(System.nanoTime() - start).toMillis());
@@ -56,7 +49,12 @@ class GeminiMedia {
                     || result.finishReason().knownEnum() != FinishReason.Known.STOP) throw noResult();
             var parts = result.parts();
             if (parts == null) throw noResult();
-            return parts.stream().filter(part -> !part.thought().orElse(false)).toList();
+            String transcript = parts.stream()
+                    .filter(part -> !part.thought().orElse(false))
+                    .flatMap(part -> part.text().stream())
+                    .collect(Collectors.joining()).strip();
+            if (transcript.isEmpty()) throw noResult();
+            return transcript;
         } catch (ResponseStatusException e) {
             throw e;
         } catch (RuntimeException e) {

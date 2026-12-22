@@ -1,6 +1,8 @@
 package com.example.RAGAiChatBot;
 
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -32,14 +34,21 @@ final class ChatStream {
                     sink.error(error);
                     return;
                 }
-                String message = error instanceof ResponseStatusException ex && ex.getStatusCode().equals(HttpStatus.CONFLICT)
-                        ? "This chat changed in another tab. Refresh and try again."
-                        : "Could not complete your request. Please try again.";
-                sink.next(new Event("error", message, null));
+                sink.next(new Event("error", errorMessage(error), null));
                 sink.complete();
             });
             sink.onCancel(subscription);
         });
+    }
+
+    private static String errorMessage(Throwable error) {
+        if (error instanceof ResponseStatusException ex && ex.getStatusCode().equals(HttpStatus.CONFLICT)) {
+            return "This chat changed in another tab. Refresh and try again.";
+        }
+        if (error instanceof DataAccessException || error instanceof TransactionException) {
+            return "Chat history is unavailable. Please try again shortly.";
+        }
+        return "Could not complete your request. Please try again.";
     }
 
     private static void sendReply(ChatService.Reply reply, Consumer<Event> send) {

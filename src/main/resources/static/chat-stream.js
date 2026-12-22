@@ -1,9 +1,9 @@
 const stages = {
-  LOOKING_UP: "Looking up sources…",
-  GENERATING: "Waiting for Gemini…",
-  WRITING: "Writing a reply…",
-  REVIEWING: "Checking the reply…",
-  REVISING: "Revising the reply…"
+  LOOKING_UP: "Analyzing…",
+  GENERATING: "Thinking…",
+  WRITING: "Thinking…",
+  REVIEWING: "Analyzing…",
+  REVISING: "Thinking…"
 };
 
 // POST carries the prompt and conversation ID. Read SSE frames independently of network boundaries.
@@ -20,17 +20,19 @@ export async function readChatStream(response, showStatus, appendText) {
       if (done) throw new Error("Incomplete reply");
       const frames = (pending + value).split(/\r?\n\r?\n/);
       pending = frames.pop();
+      // Render newly arrived text together without waiting for another read or animation frame.
+      let text = "";
       for (const frame of frames) {
         const data = frame.split(/\r?\n/).filter(line => line.startsWith("data:"))
           .map(line => line.slice(5)).join("\n");
         if (!data) continue;
         const event = JSON.parse(data);
-        if (event.type === "status" && !receivedText && Object.hasOwn(stages, event.text)) {
+        if (event.type === "status" && !receivedText && !text && Object.hasOwn(stages, event.text)) {
           showStatus(stages[event.text]);
         } else if (event.type === "delta" && typeof event.text === "string" && event.text.length) {
-          await appendText(event.text, !receivedText);
-          receivedText = true;
-        } else if (event.type === "done" && receivedText) {
+          text += event.text;
+        } else if (event.type === "done" && (receivedText || text)) {
+          if (text) appendText(text, !receivedText);
           return event.conversationId;
         } else if (event.type === "error" && typeof event.text === "string") {
           showStatus(event.text);
@@ -38,6 +40,10 @@ export async function readChatStream(response, showStatus, appendText) {
         } else {
           throw new Error("Invalid chat event");
         }
+      }
+      if (text) {
+        appendText(text, !receivedText);
+        receivedText = true;
       }
     }
   } finally {

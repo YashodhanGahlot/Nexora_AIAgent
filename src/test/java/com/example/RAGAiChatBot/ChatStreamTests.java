@@ -1,15 +1,16 @@
 package com.example.RAGAiChatBot;
 
+import com.google.genai.errors.ServerException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatResponse;
-import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.google.genai.GoogleGenAiChatModel;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpStatus;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Flux;
@@ -23,17 +24,19 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
+import static com.example.RAGAiChatBot.support.ModelResponses.APPROVE;
+import static com.example.RAGAiChatBot.support.ModelResponses.reply;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -41,10 +44,10 @@ import static org.mockito.Mockito.verify;
 @Timeout(15)
 class ChatStreamTests {
     private static final String ID = "X-Conversation-Id";
-    private static final String APPROVE = "{\"approved\":true,\"feedback\":\"\"}";
     private final JsonMapper json = JsonMapper.builder().build();
 
     @LocalServerPort int port;
+    @MockitoBean LookupPlanner planner;
     @MockitoSpyBean GoogleGenAiChatModel model;
 
     @Test
@@ -116,6 +119,41 @@ class ChatStreamTests {
     }
 
     @Test
+    void reviewOutageWithholdsTheDraftAndAllowsTheNextMessage() throws Exception {
+        doReturn(Flux.just(reply("Unapproved draft.")), Flux.just(reply("Reviewed answer.")))
+                .when(model).stream(any(Prompt.class));
+        doThrow(new RuntimeException(new ServerException(503, "UNAVAILABLE", "private provider detail")))
+                .doReturn(reply(APPROVE)).when(model).call(any(Prompt.class));
+
+        try (var browser = HttpClient.newBuilder().cookieHandler(new CookieManager()).build()) {
+            var req = request("Describe rain.").build();
+            var body = browser.send(req, HttpResponse.BodyHandlers.ofString()).body();
+            var events = body.lines().filter(line -> line.startsWith("data:")).map(this::decode).toList();
+            assertThat(events).extracting(ChatStream.Event::text).contains("REVIEWING");
+            assertThat(events.stream().filter(e -> e.type().equals("delta"))
+                    .map(ChatStream.Event::text).collect(Collectors.joining()))
+                    .startsWith("Gemini is unavailable").doesNotContain("Unapproved", "private provider detail");
+            assertThat(events.getLast()).isEqualTo(new ChatStream.Event("done", null, null));
+            var history = HttpRequest.newBuilder(uri("/conversations")).GET().build();
+            assertThat(browser.send(history, HttpResponse.BodyHandlers.ofString()).body()).isEqualTo("[]");
+
+            var retry = browser.send(req, HttpResponse.BodyHandlers.ofString()).body();
+            assertThat(retry).contains("Reviewed").doesNotContain("Unapproved");
+            assertThat(json.readTree(browser.send(history, HttpResponse.BodyHandlers.ofString()).body()).size()).isOne();
+        }
+    }
+
+    @Test
+    void databaseFailureAfterProgressDoesNotExposeDiagnostics() {
+        var events = ChatStream.events(progress -> {
+            progress.update(ChatStream.Stage.REVIEWING);
+            return Mono.error(new DataAccessResourceFailureException("private database detail"));
+        }).collectList().block(Duration.ofSeconds(2));
+        assertThat(events).extracting(ChatStream.Event::type).containsExactly("status", "error");
+        assertThat(events.getLast().text()).contains("Chat history").doesNotContain("private database detail");
+    }
+
+    @Test
     void concurrentUpdateAfterProgressSendsOnlyASafeError() {
         var events = ChatStream.events(progress -> {
             progress.update(ChatStream.Stage.REVIEWING);
@@ -162,9 +200,5 @@ class ChatStreamTests {
 
     private URI uri(String path) {
         return URI.create("http://127.0.0.1:" + port + "/api" + path);
-    }
-
-    private static ChatResponse reply(String text) {
-        return new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
     }
 }

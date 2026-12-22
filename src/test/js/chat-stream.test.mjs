@@ -27,9 +27,28 @@ test("preserves UTF-8, whitespace and literal SSE-looking text across arbitrary 
     const result = await readChatStream(stream(parts), status => statuses.push(status),
       (text, first) => chunks.push({ text, first }));
     assert.equal(result, id);
-    assert.deepEqual(statuses, ["Writing a reply…", "Checking the reply…"]);
-    assert.deepEqual(chunks, [{ text: "🌧️\n\n  बारिश", first: true }, { text: "\r\ndata: <b>plain</b> ", first: false }]);
+    assert.deepEqual(statuses, ["Thinking…", "Analyzing…"]);
+    assert.equal(chunks.map(chunk => chunk.text).join(""), "🌧️\n\n  बारिश\r\ndata: <b>plain</b> ");
+    assert.deepEqual(chunks.map(chunk => chunk.first), parts.length === 1 ? [true] : [true, false]);
   }
+});
+
+test("renders a burst of deltas in one update per read, without waiting for done", async () => {
+  let server;
+  const body = new ReadableStream({ start(controller) { server = controller; } });
+  const response = new Response(body, { headers: { "Content-Type": "text/event-stream" } });
+  const updates = [];
+  const first = Promise.withResolvers();
+  const result = readChatStream(response, assert.fail, (text, start) => {
+    updates.push([text, start]);
+    first.resolve();
+  });
+  server.enqueue(encode(frame({ type: "delta", text: "a" }).repeat(63)));
+  await first.promise;
+  assert.deepEqual(updates, [["a".repeat(63), true]]);
+  server.enqueue(encode(frame({ type: "delta", text: "b" }) + frame({ type: "done", conversationId: "saved" })));
+  assert.equal(await result, "saved");
+  assert.deepEqual(updates[1], ["b", false]);
 });
 
 test("an error ends the stream without changing the selected conversation", async () => {
@@ -39,15 +58,19 @@ test("an error ends the stream without changing the selected conversation", asyn
   assert.deepEqual(errors, ["Refresh the chat."]);
 });
 
-test("shows lookup progress before an approved answer", async () => {
+test("shows only Thinking or Analyzing while preparing a reply", async () => {
   const updates = [];
   const bytes = encode(frame({ type: "status", text: "LOOKING_UP" }) +
+    frame({ type: "status", text: "GENERATING" }) +
+    frame({ type: "status", text: "WRITING" }) +
+    frame({ type: "status", text: "REVIEWING" }) +
+    frame({ type: "status", text: "REVISING" }) +
     frame({ type: "status", text: "REVIEWING" }) +
     frame({ type: "delta", text: "Approved." }) +
     frame({ type: "done", conversationId: "saved" }));
   const id = await readChatStream(stream([bytes]), msg => updates.push(msg), text => updates.push(text));
   assert.equal(id, "saved");
-  assert.deepEqual(updates, ["Looking up sources…", "Checking the reply…", "Approved."]);
+  assert.deepEqual(updates, ["Analyzing…", "Thinking…", "Thinking…", "Analyzing…", "Thinking…", "Analyzing…", "Approved."]);
 });
 
 test("rejects truncated, empty and malformed replies", async () => {

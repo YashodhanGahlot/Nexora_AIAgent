@@ -4,9 +4,6 @@ import jakarta.persistence.EntityManagerFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.model.ChatResponse;
-import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.google.genai.GoogleGenAiChatModel;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,6 +30,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import static com.example.RAGAiChatBot.support.ModelResponses.APPROVE;
+import static com.example.RAGAiChatBot.support.ModelResponses.reply;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
@@ -61,6 +60,7 @@ class MediaHistoryTests {
     @MockitoBean MediaToolsClient tools;
     @MockitoBean LocalImageGenerator images;
     @MockitoBean GeminiMedia gemini;
+    @MockitoBean LookupPlanner planner;
     @MockitoSpyBean GoogleGenAiChatModel model;
     @Autowired ConversationSummaryRepository threads;
     @Autowired ConversationRepository conversations;
@@ -85,7 +85,7 @@ class MediaHistoryTests {
                 return reply("The user requested a watercolor lake and a PDF about Pune.");
             }
             reviews.add(data);
-            return reply("{\"approved\":true,\"feedback\":\"\"}");
+            return reply(APPROVE);
         }).when(model).call(any(Prompt.class));
     }
 
@@ -228,8 +228,4 @@ class MediaHistoryTests {
     }
 
     private URI uri(String path) { return URI.create("http://127.0.0.1:" + port + "/api/" + path); }
-
-    private static ChatResponse reply(String text) {
-        return new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
-    }
 }

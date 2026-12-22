@@ -6,7 +6,7 @@ if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
   exit 1
 fi
 
-base="${NEXORA_IMAGE_HOME:-$HOME/.local/share/nexora/image}"
+base="${NEXORA_MEDIA_IMAGE_HOME:-${NEXORA_IMAGE_HOME:-$HOME/.local/share/nexora/image}}"
 mkdir -p "$base"
 export UV_PYTHON_INSTALL_DIR="$base/python" UV_LINK_MODE=copy
 export HF_HOME="$base/hf" HF_HUB_DISABLE_TELEMETRY=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1

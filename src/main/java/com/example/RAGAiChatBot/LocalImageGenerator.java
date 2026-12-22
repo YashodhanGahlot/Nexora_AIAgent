@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
@@ -21,6 +22,12 @@ class LocalImageGenerator {
 
     private static final Logger log = LoggerFactory.getLogger(LocalImageGenerator.class);
     private static final int UNSAFE_IMAGE = 42;
+    private static final List<String> REQUIRED_FILES = List.of(
+            "model/tokenizer/tokenizer.json",
+            "model/text_encoder/0.safetensors", "model/text_encoder/1.safetensors",
+            "model/transformer/0.safetensors", "model/transformer/1.safetensors",
+            "model/vae/0.safetensors",
+            "safety/config.json", "safety/preprocessor_config.json", "safety/model.safetensors");
     private final Semaphore gpu = new Semaphore(1);
     private final Path home;
     private final String worker;
@@ -32,10 +39,9 @@ class LocalImageGenerator {
 
     byte[] generate(String prompt) {
         Path python = home.resolve("venv/bin/python");
-        if (!Files.isExecutable(python) || !Files.isRegularFile(home.resolve("model/transformer/0.safetensors"))
-                || !Files.isRegularFile(home.resolve("safety/model.safetensors"))) {
+        if (!Files.isExecutable(python) || !REQUIRED_FILES.stream().map(home::resolve).allMatch(Files::isRegularFile)) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Local image generation is not installed. Run the image setup script on the Mac.");
+                    "Local image files are missing. Run bash scripts/setup-local-image.sh on the Mac.");
         }
         if (!gpu.tryAcquire()) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
@@ -55,7 +61,9 @@ class LocalImageGenerator {
             env.clear();
             env.put("HOME", home.toString());
             env.put("PATH", "/usr/bin:/bin");
+            env.put("HF_HOME", home.resolve("hf").toString());
             env.put("HF_HUB_OFFLINE", "1");
+            env.put("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1");
             env.put("HF_HUB_DISABLE_TELEMETRY", "1");
             process = builder.start();
             try (var stdin = process.getOutputStream()) {
