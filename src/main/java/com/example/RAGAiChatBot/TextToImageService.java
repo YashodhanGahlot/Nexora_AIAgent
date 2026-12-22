@@ -9,7 +9,7 @@ import java.util.Arrays;
 import java.util.Set;
 
 @Service
-public record TextToImageService(MediaGuardrails guardrails, MediaToolsClient tools, ImageGenerator images) {
+public record TextToImageService(MediaGuardrails guardrails, MediaToolsClient tools, LocalImageGenerator images) {
 
     private static final Set<String> STYLES = Set.of("auto", "watercolor", "photography", "illustration", "pixel-art");
     private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10};

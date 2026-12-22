@@ -35,7 +35,7 @@ const services = {
     heading: "What should I draw?",
     intro: "Describe a scene and choose an image style.",
     placeholder: "Describe your image…",
-    hint: "Images are screened before saving. Cloud generation sends the styled prompt to Cloudflare and the image to Gemini for review.",
+    hint: "Images are created and screened on your Mac. Your prompt and style can be used in later replies.",
     progress: "Creating…"
   },
   "voice-to-text": {

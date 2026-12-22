@@ -7,7 +7,6 @@ target/
 application-local.properties
 .env
 .env.*
-!.env.example
 
 ### STS ###
 .apt_generated

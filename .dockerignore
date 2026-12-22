@@ -1,7 +1,0 @@
-**
-!pom.xml
-!src/main/java/**
-!src/main/resources/application.properties
-!src/main/resources/application-prod.properties
-!src/main/resources/mcp/nexora-mcp-server.jar
-!src/main/resources/static/**
