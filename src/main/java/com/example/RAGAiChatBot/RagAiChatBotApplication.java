@@ -7,7 +7,6 @@ import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
 import org.springframework.ai.model.google.genai.autoconfigure.chat.GoogleGenAiConnectionProperties;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -22,12 +21,22 @@ public class RagAiChatBotApplication {
         SpringApplication.run(RagAiChatBotApplication.class, args);
     }
 
-    @Bean(destroyMethod = "closeGracefully")
-    McpSyncClient mcpClient(@Value("${nexora.media.mcp-url}") String url) {
+    @Bean(destroyMethod = "close")
+    McpSyncClient mcpClient(BundledMcpServer server) {
+        String url = server.start();
         var transport = HttpClientStreamableHttpTransport.builder(url).endpoint("/mcp").build();
-        // Initialize on first use, so ordinary chat works even if the standalone server is offline.
-        return McpClient.sync(transport).initializationTimeout(Duration.ofSeconds(5))
+        var client = McpClient.sync(transport).initializationTimeout(Duration.ofSeconds(5))
                 .requestTimeout(Duration.ofSeconds(18)).build();
+        try {
+            var result = client.initialize();
+            if (!"nexora".equals(result.serverInfo().name()) || result.capabilities().tools() == null) {
+                throw new IllegalStateException("Expected the Nexora MCP tool server.");
+            }
+            return client;
+        } catch (RuntimeException failure) {
+            client.close();
+            throw new IllegalStateException("Bundled MCP server handshake failed at " + url + "/mcp", failure);
+        }
     }
 
     @Bean(destroyMethod = "close")

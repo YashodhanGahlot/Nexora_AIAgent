@@ -28,7 +28,11 @@ for existing settings, including `user.password`. Neither file ships in the JAR.
 GEMINI_API_KEY=your-gemini-key
 ```
 
-Image generation runs on an Apple Silicon Mac. Run the [local installer](scripts/setup-local-image.sh)
+Development defaults to `IMAGE_PROVIDER=mflux` on Apple Silicon. To use
+Cloudflare locally, set `IMAGE_PROVIDER=cloudflare` and the two Cloudflare
+variables below. You can then skip the local model setup.
+
+For MFLUX, run the [local installer](scripts/setup-local-image.sh)
 once from the project root. Allow about 8 GB of free space. Setup downloads
 the Python runtime, Z-Image-Turbo weights and safety classifier. Generation
 and image screening run offline without an image API key.
@@ -37,21 +41,25 @@ and image screening run offline without an image API key.
 bash scripts/setup-local-image.sh
 ```
 
-For arithmetic, weather, web lookups and the three media services, start
-the standalone MCP server in a separate terminal with Java 21 and Maven.
-It lives outside this repository.
-
-```sh
-cd ~/NexoraMcpServer
-mvn clean package
-java -jar target/nexora-mcp-server-1.0.0.jar
-```
-
-Start the app from the chatbot project directory with Java 21.
+Start Nexora with Java 21 from the chatbot project directory.
 
 ```sh
 ./mvnw spring-boot:run
 ```
+
+The same entry point works in the IDE (`RagAiChatBotApplication.main`) or
+from a packaged build.
+
+```sh
+./mvnw package
+java -jar target/RAGAiChatBot-0.0.1-SNAPSHOT.jar
+```
+
+The client launches the bundled MCP server as a child JVM on a free
+`127.0.0.1` port. It verifies the MCP handshake and tool support before
+serving requests. No MCP URL, separate service or second terminal is needed.
+Ctrl+C stops both processes. The Java temporary directory must be writable
+and have room for the server JAR (about 36 MB).
 
 Open [Nexora](http://localhost:8080/) and select a mode above the input.
 Chat, review, revisions and summaries use Gemini 3.5 Flash-Lite by default.
@@ -60,10 +68,40 @@ Set `SPRING_AI_GOOGLE_GENAI_CHAT_MODEL` to change
 the model for the entire chat and review flow. Use `NEXORA_MEDIA_TRANSCRIPTION_MODEL`
 to select a different transcription model.
 
-The router connects to `http://127.0.0.1:8081/mcp` on first use. To change the
-shared endpoint, set `NEXORA_MEDIA_MCP_URL` to a trusted server base URL without
-`/mcp`. If the server is down, ordinary chat keeps working. Media requests
-return HTTP 503 and chat lookups report that the source was unavailable.
+If the server exits, takes over 45 seconds to listen, or fails the 5-second
+MCP handshake, startup stops. Check the server output in the same console.
+The executable server is bundled from `src/main/resources/mcp/nexora-mcp-server.jar`.
+To update it, replace that file with the new executable JAR and rebuild Nexora.
+If the server exits after startup, ordinary chat still works. Restart Nexora
+to restore tools.
+
+## Render and Neon
+
+The [Dockerfile](Dockerfile) builds a Java 21 Linux image. Its `prod` profile
+uses Cloudflare by default and skips local property files. The image contains
+no Python worker or model weights. The [Render Blueprint](render.yaml) defines
+only the Nexora web service. Render supplies `PORT` and checks `/` for HTTP
+readiness. This check does not exercise external services.
+
+Set these values through Render's environment settings. For local Docker
+testing, copy [.env.example](.env.example) to the ignored `.env` file and
+fill it in. Spring does not load `.env` automatically.
+
+| Variable | Value |
+| --- | --- |
+| `SPRING_PROFILES_ACTIVE`, `IMAGE_PROVIDER` | The Blueprint sets `prod` and `cloudflare`. |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Account ID and an account-scoped token with [Workers AI Read](https://developers.cloudflare.com/api/ai/methods/run-model/). Supply the token without a Bearer prefix. |
+| `GEMINI_API_KEY` | Key for chat, transcription and the separate image review. The configured chat model must accept images. |
+| `NEON_HOST`, `NEON_DATABASE`, `NEON_USERNAME`, `NEON_PASSWORD` | Hostname, database, role and raw password from Neon's Connect dialog. Supply only the hostname in `NEON_HOST`. The role needs permission to create and update Nexora tables. |
+
+The production JDBC connection uses [TLS with hostname verification](https://neon.com/docs/connect/connect-securely)
+and the [JVM trust store](https://jdbc.postgresql.org/documentation/ssl/).
+Both JVMs run inside the same container. Only the chatbot's HTTP port is exposed.
+
+```sh
+docker build -t nexora .
+docker run --rm --env-file .env -p 127.0.0.1:10000:10000 nexora
+```
 
 ## How the chatbot chooses tools
 
@@ -77,7 +115,7 @@ adding it to the prompt. The model receives no tool list or callbacks and
 cannot supply its own search terms.
 
 `MediaToolsClient` chooses a fixed operation for each media endpoint.
-Both paths use `McpToolClient` to call the standalone server, check the
+Both paths use `McpToolClient` to call the bundled server, check the
 response and log timing without recording the payload.
 
 | Example request | Operation |
@@ -121,8 +159,8 @@ whether the cited snippets support the claims. If verification fails, the
 chatbot withholds the draft. For troubleshooting, check the console for
 `event=tool tool=search_web` followed by the review outcome.
 Failed, unsafe or empty lookups return a local message without trying a
-second tool or saving a turn. Other clients connecting directly to the
-standalone MCP server still have their own access to its catalog.
+second tool or saving a turn. The MCP endpoint is unauthenticated and
+bound to loopback. Keep it private.
 
 ## Media API
 
@@ -145,14 +183,21 @@ Use `response.blob()` for successful image and PDF responses, and
 multipart boundary. Check `response.ok` before reading or downloading a result.
 
 - **Image** supports `auto` (default), `watercolor`, `illustration`, `photography`
-  and `pixel-art`. The app checks the original prompt and the styled prompt from
-  the local MCP server. [MFLUX](https://github.com/mflux-community/mflux) runs
-  4-bit Z-Image-Turbo locally, screens the image and saves a metadata-free
-  768 × 768 PNG in the selected chat. The worker releases GPU memory on exit.
-  There is no hosted image fallback. A concurrent request returns HTTP 429,
-  missing model or safety files return 503, and a 180-second timeout returns 504.
-  Set `NEXORA_MEDIA_IMAGE_HOME` for setup and the app to relocate the models
-  and runtime from `~/.local/share/nexora/image`.
+  and `pixel-art`. Both providers check the original prompt and the styled
+  prompt from MCP. Only screened images enter the selected conversation.
+  A failed request never switches providers.
+  - **MFLUX** runs 4-bit Z-Image-Turbo and a [local classifier](https://huggingface.co/Falconsai/nsfw_image_detection).
+    It returns a metadata-free 768 × 768 PNG. Only one generation runs at
+    a time, with a 180-second timeout. `NEXORA_MEDIA_IMAGE_HOME` overrides
+    `~/.local/share/nexora/image` for setup and runtime.
+  - **Cloudflare** receives just the styled prompt. [FLUX.1 Schnell](https://developers.cloudflare.com/workers-ai/models/flux-1-schnell/)
+    accepts at most 2,048 characters including the MCP instructions. If the
+    combined text is too long, shorten the description. Nexora decodes
+    the [REST response](https://developers.cloudflare.com/workers-ai/get-started/rest-api/),
+    checks the image dimensions and format, and re-encodes the pixels without
+    metadata. Gemini reviews that image without chat history. An unsafe,
+    missing or ambiguous verdict prevents the file from being saved or returned.
+    Review consumes Gemini quota in addition to Cloudflare generation usage.
 - **Transcribe** accepts WAV, MP3, FLAC, Ogg (Opus or Vorbis), M4A and WebM/Opus
   recordings up to 10 MiB. The server checks up to 4 KiB of the header. Gemini
   receives the complete recording. In **Chat**, press the microphone, speak and
@@ -170,9 +215,10 @@ multipart boundary. Check `response.ok` before reading or downloading a result.
 
 The existing local text guardrails apply to image prompts, PDF text and returned
 transcripts, including the 2,000-character limit. Audio is checked for format
-before transcription. The image path checks the prompt, uses a
-[local classifier](https://huggingface.co/Falconsai/nsfw_image_detection) to screen
-the generated pixels and validates the file signature. Screening can make mistakes.
+before transcription. Both image paths validate the file signature.
+Screening can make mistakes. Rate limits return 429, unavailable services
+return 503 and image timeouts return 504. Cloudflare has a 5-second connect
+timeout and a 60-second response deadline.
 The chat review loop applies only to chat. Invalid inputs, oversized uploads,
 unusable content and upstream failures can return 400, 413, 422 and 502 respectively.
 
@@ -286,7 +332,8 @@ Spring serves the page from `src/main/resources/static/index.html`.
 In `static/js/`, `app.js` connects the composer to the API, `history-panel.js`
 manages chat selection, `dictation.js` handles recording and transcription,
 and `attachments.js` displays new and saved files. The stream parser lives
-in `static/chat-stream.js`.
+in `static/chat-stream.js`. New chat rotates the welcome text and suggested
+questions in the browser without creating a conversation until you send a request.
 
 ## Tests
 
@@ -295,10 +342,10 @@ in `static/chat-stream.js`.
 node --test src/test/js/chat-stream.test.mjs
 ```
 
-Tests use H2 by default and simulate Gemini and MCP responses. To test with
+Tests use H2 by default and simulate Gemini and Cloudflare. The startup test
+calls the bundled calculator over loopback. Other tests mock MCP. To test with
 PostgreSQL, set `NEXORA_TEST_DB_URL`, `NEXORA_TEST_DB_USER`, and
-`NEXORA_TEST_DB_PASSWORD` for a disposable test database. Run `mvn test` in the
-standalone server directory to exercise the tools over a local MCP connection.
+`NEXORA_TEST_DB_PASSWORD` for a disposable test database.
 
 ---
 

@@ -1,6 +1,8 @@
 package com.example.RAGAiChatBot;
 
 import com.google.genai.Client;
+import io.modelcontextprotocol.client.McpSyncClient;
+import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -15,6 +17,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.time.Duration;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -33,6 +36,13 @@ class RagAiChatBotApplicationTests {
 
     @Autowired
     SecurityAdvisor securityAdvisor;
+
+    @Test
+    void startsConnectedToTheBundledTools(@Autowired McpSyncClient client, @Autowired McpToolClient tools) {
+        assertThat(client.isInitialized()).isTrue();
+        var request = new CallToolRequest("calculate", Map.of("expression", "15% of 240"));
+        assertThat(tools.call(request, "Calculation failed.")).isEqualTo("Result: 36");
+    }
 
     @Test
     void sharedClientUsesTheConfiguredTestCredential(@Autowired Client client) {

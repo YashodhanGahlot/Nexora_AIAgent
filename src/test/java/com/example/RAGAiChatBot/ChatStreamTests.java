@@ -1,6 +1,7 @@
 package com.example.RAGAiChatBot;
 
 import com.google.genai.errors.ServerException;
+import io.modelcontextprotocol.client.McpSyncClient;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -42,6 +43,7 @@ import static org.mockito.Mockito.verify;
 
 @SpringBootTest(properties = "server.address=127.0.0.1", webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Timeout(15)
+@MockitoBean(types = McpSyncClient.class)
 class ChatStreamTests {
     private static final String ID = "X-Conversation-Id";
     private final JsonMapper json = JsonMapper.builder().build();

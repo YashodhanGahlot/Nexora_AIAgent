@@ -35,7 +35,7 @@ const services = {
     heading: "What should I draw?",
     intro: "Describe a scene and choose an image style.",
     placeholder: "Describe your image…",
-    hint: "Images are created locally and saved in this chat. Your prompt and style can be used in later replies.",
+    hint: "Images are screened before saving. Cloud generation sends the styled prompt to Cloudflare and the image to Gemini for review.",
     progress: "Creating…"
   },
   "voice-to-text": {
@@ -141,7 +141,39 @@ function resetChat(id) {
   input.focus();
 }
 
-reset.onclick = () => resetChat("");
+const promptLabels = [...questions.querySelectorAll(".query")];
+const starters = [
+  { heading: services.chat.heading, prompts: promptLabels.map(label => label.textContent) },
+  { heading: "What’s on your mind?", prompts: [
+    "Write a thank-you note to a teacher.", "How do birds find their way home?",
+    "Plan a picnic for two.", "How do I say “See you soon” in Italian?"
+  ] },
+  { heading: "Where shall we start?", prompts: [
+    "Write a story in six words.", "Why does bread rise?",
+    "Suggest three ways to use leftover rice.", "Teach me a greeting in Japanese."
+  ] },
+  { heading: "What are you curious about?", prompts: [
+    "Write a riddle about the moon.", "Why do cats purr?",
+    "Help me plan a screen-free evening.", "What does “déjà vu” mean?"
+  ] },
+  { heading: "What shall we explore?", prompts: [
+    "Write a postcard from Mars.", "How do noise-cancelling earbuds work?",
+    "Suggest a first project for a new coder.", "How do I order a coffee in Spanish?"
+  ] },
+  { heading: "What can we work on?", prompts: [
+    "Draft a friendly dinner invitation.", "Why do ocean tides change?",
+    "Give me a ten-minute drawing exercise.", "Teach me three useful phrases in Hindi."
+  ] }
+];
+let starterIndex = 0;
+
+reset.onclick = () => {
+  starterIndex = (starterIndex + 1) % starters.length;
+  const { heading, prompts } = starters[starterIndex];
+  services.chat.heading = heading;
+  promptLabels.forEach((label, index) => { label.textContent = prompts[index]; });
+  resetChat("");
+};
 
 function addMessage(text, type, parent = chatBox, timestamp) {
   const message = document.createElement("p");

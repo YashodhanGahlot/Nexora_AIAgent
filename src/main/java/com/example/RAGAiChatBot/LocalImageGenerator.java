@@ -3,6 +3,7 @@ package com.example.RAGAiChatBot;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -18,7 +19,8 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 @Component
-class LocalImageGenerator {
+@ConditionalOnProperty(name = "nexora.media.image-provider", havingValue = "mflux", matchIfMissing = true)
+class LocalImageGenerator implements ImageGenerator {
 
     private static final Logger log = LoggerFactory.getLogger(LocalImageGenerator.class);
     private static final int UNSAFE_IMAGE = 42;
@@ -37,7 +39,8 @@ class LocalImageGenerator {
         this.worker = new ClassPathResource("image/generate.py").getContentAsString(StandardCharsets.UTF_8);
     }
 
-    byte[] generate(String prompt) {
+    @Override
+    public byte[] generate(String prompt) {
         Path python = home.resolve("venv/bin/python");
         if (!Files.isExecutable(python) || !REQUIRED_FILES.stream().map(home::resolve).allMatch(Files::isRegularFile)) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,

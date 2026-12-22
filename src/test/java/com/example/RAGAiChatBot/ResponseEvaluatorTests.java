@@ -1,6 +1,7 @@
 package com.example.RAGAiChatBot;
 
 import com.google.genai.errors.ClientException;
+import io.modelcontextprotocol.client.McpSyncClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -47,6 +48,7 @@ import static org.mockito.Mockito.verify;
 
 @SpringBootTest(properties = "server.address=127.0.0.1",
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@MockitoBean(types = McpSyncClient.class)
 class ResponseEvaluatorTests {
 
     private static final String QUESTION = "Explain the water cycle in one sentence.";

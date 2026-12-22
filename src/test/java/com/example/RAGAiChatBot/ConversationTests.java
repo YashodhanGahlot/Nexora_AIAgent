@@ -1,5 +1,6 @@
 package com.example.RAGAiChatBot;
 
+import io.modelcontextprotocol.client.McpSyncClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -37,6 +38,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 
 @SpringBootTest(properties = "server.address=127.0.0.1", webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@MockitoBean(types = McpSyncClient.class)
 class ConversationTests {
     private static final String HEADER = "X-Conversation-Id";
     private final JsonMapper json = JsonMapper.builder().build();

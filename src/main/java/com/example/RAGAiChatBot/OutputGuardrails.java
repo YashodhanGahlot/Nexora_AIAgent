@@ -43,7 +43,7 @@ final class OutputGuardrails {
         // Keep protecting credentials that may remain in older local configuration files.
         configuredKeys = Stream.of("spring.ai.google.genai.api-key", "GEMINI_API_KEY", "PINECONE_API_KEY",
                         "spring.ai.google.genai.embedding.api-key", "spring.ai.vectorstore.pinecone.api-key",
-                        "spring.datasource.password")
+                        "spring.datasource.password", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID")
                 .map(name -> environment.getProperty(name, ""))
                 .filter(key -> !key.isBlank())
                 .map(OutputGuardrails::compact)

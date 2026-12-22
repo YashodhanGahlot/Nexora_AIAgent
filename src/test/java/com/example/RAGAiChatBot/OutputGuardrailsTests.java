@@ -10,12 +10,15 @@ class OutputGuardrailsTests {
 
     private final OutputGuardrails guardrails = new OutputGuardrails(new MockEnvironment()
             .withProperty("PINECONE_API_KEY", "synthetic-local-secret")
+            .withProperty("CLOUDFLARE_ACCOUNT_ID", "synthetic-worker-account")
+            .withProperty("CLOUDFLARE_API_TOKEN", "synthetic-worker-secret")
             .withProperty("spring.ai.google.genai.api-key", "synthetic-chat-secret")
             .withProperty("spring.ai.google.genai.embedding.api-key", "synthetic-embedding-secret")
             .withProperty("spring.ai.vectorstore.pinecone.api-key", "synthetic-vector-secret"));
 
     @ParameterizedTest
     @ValueSource(strings = {
+            "synthetic-worker-account", "synthetic-worker-secret",
             "synthetic-local-secret", "Value: synthetic-chat-secret", "synthetic-embedding-\nsecret", "synthetic-vec\u200Btor-secret",
             "ＡＰＩ＿ＫＥＹ=example", "Authorization: Bearer example-token",
             "pcsk_synthetic_example_value", "-----BEGIN PRIVATE KEY-----",
