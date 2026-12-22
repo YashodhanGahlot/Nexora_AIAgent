@@ -96,6 +96,7 @@ final class McpToolRouter implements StreamAdvisor {
                 .flatMapMany(source -> chain.nextStream(withSource(request, source)))
                 .switchIfEmpty(Flux.defer(() -> refusal(request, switch (tool.name()) {
                     case "get_weather" -> "I couldn't get the weather. Please include the city and country or try again later.";
+                    case "convert_currency" -> "I couldn't get a current exchange rate. Check the currency codes or try again later.";
                     case "calculate" -> "I couldn't complete that calculation. Check the expression or try again later.";
                     case "search_web" -> "I couldn't get usable web results. Try a more specific search or send a public link.";
                     default -> "I couldn't retrieve a usable source. Please try again or refine your question.";
@@ -107,6 +108,8 @@ final class McpToolRouter implements StreamAdvisor {
         return switch (tool) {
             case "get_weather" -> new Source("Live weather from Open-Meteo for this request\n" + text,
                     "https://open-meteo.com/", Set.of());
+            case "convert_currency" -> new Source("Current currency conversion estimate\n" + text,
+                    "https://api.coinbase.com/v2/exchange-rates?currency=USD", Set.of());
             case "search_web" -> webSource(text);
             default -> new Source(text, null, Set.of());
         };

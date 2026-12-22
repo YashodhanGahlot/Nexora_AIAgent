@@ -127,6 +127,9 @@ and HTTPS links against the result URLs from this turn. The reviewer checks
 whether the cited snippets support the claims. If verification fails, the
 chatbot withholds the draft. For troubleshooting, check the console for
 `event=tool tool=search_web` followed by the review outcome.
+The UI hides citation URLs in live replies and saved chats by default.
+Ask for links explicitly, for example “Include the source URLs”, to display them.
+The original citations remain in the reviewed response and conversation memory.
 Failed, unsafe or empty lookups return a local message without trying a
 second tool or saving a turn. The MCP endpoint is unauthenticated and
 bound to loopback. Keep it private.
@@ -223,6 +226,9 @@ Check history before resending a prompt because the turn may already be saved.
 Use **New chat** to start a separate conversation. Open the left history panel
 to revisit a chat, open an image or PDF, or download the original file.
 Refreshing the tab restores the selected chat using its ID in session storage.
+Choose **Clear history** at the bottom of the panel and confirm to permanently
+delete all chats for this browser, including older chats outside the list,
+summaries, transcripts, images and PDFs. Unsent drafts and downloaded copies stay intact.
 
 | Request | Result |
 | --- | --- |
@@ -230,6 +236,7 @@ Refreshing the tab restores the selected chat using its ID in session storage.
 | `POST /api/chat` with `X-Conversation-Id` | Continues the selected chat with its summary and recent exchanges |
 | `POST /api/text-to-image` or `POST /api/text-to-pdf` | Send `X-Conversation-Id` to append to a chat or omit it to start one. Successful responses include the ID in the same header. |
 | `GET /api/conversations` | Lists the browser's 50 most recently updated conversations with IDs, titles and timestamps |
+| `DELETE /api/conversations` | Clears all history for the current owner cookie and returns HTTP 204, including when already empty |
 | `GET /api/conversations/{id}` | Returns up to 25 exchanges in chronological order, including `attachmentType`, `imageStyle` and `transcribed`. Pass `?beforeTurn=26` to fetch earlier exchanges. |
 | `GET /api/conversations/{id}/turns/{turnId}/file` | Opens the file for the turn's `id`. Add `?download=true` to download it. Requires the same owner cookie. |
 
@@ -298,7 +305,7 @@ questions in the browser without creating a conversation until you send a reques
 
 ```sh
 ./mvnw clean verify
-node --test src/test/js/chat-stream.test.mjs
+node --test src/test/js/*.mjs
 ```
 
 Tests use H2 by default and simulate Gemini. The startup test

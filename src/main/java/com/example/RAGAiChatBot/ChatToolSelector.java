@@ -59,7 +59,7 @@ final class ChatToolSelector {
             "(?i)^(?:my (?:city|location) is|i am in|i'm in|i live in|for|in) (.+?)[.!?]*$");
     private static final Pattern DIRECT = Pattern.compile(
             "^(?:hi|hey|hello|thanks|thank you|ok|okay|bye|good (?:morning|night|evening))[.!? ]*$"
-            + "|\\b(?:search_web|read_web_page|get_weather|render_pdf|prepare_image_prompt|detect_audio_type)\\b");
+            + "|\\b(?:search_web|read_web_page|get_weather|convert_currency|render_pdf|prepare_image_prompt|detect_audio_type)\\b");
     private static final Pattern FRESH = Pattern.compile(
             "\\b(?:latest|newest|most recent|recently (?:announced|released|launched)|breaking news|"
             + "current affairs|what(?:'s| is) happening|what happened (?:today|yesterday)|"
@@ -113,6 +113,8 @@ final class ChatToolSelector {
         }
         if (text.contains("nexora") || DIRECT.matcher(text).find()
                 || input.length() > 500 || input.chars().anyMatch(Character::isISOControl)) return Optional.empty();
+        var conversion = CurrencyConversion.select(text);
+        if (conversion.isPresent()) return conversion;
         var reply = CITY_REPLY.matcher(input);
         if (continuingWeather && reply.matches()) {
             var city = weatherLocation(input, reply.group(1));

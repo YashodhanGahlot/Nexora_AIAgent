@@ -1,14 +1,17 @@
 package com.example.RAGAiChatBot;
 
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Flux;
 
@@ -52,6 +55,12 @@ public class ChatController {
     @GetMapping("/api/conversations")
     public List<ConversationMemory.Listing> conversations() {
         return memory.list(session.owner());
+    }
+
+    @DeleteMapping("/api/conversations")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void clearHistory() {
+        memory.clearHistory(session.owner());
     }
 
     @GetMapping("/api/conversations/{id}")

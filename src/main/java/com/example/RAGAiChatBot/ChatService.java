@@ -54,6 +54,10 @@ public class ChatService {
                         a place. Use the resolved city, local dates, and available measurements.
                         Distinguish daily forecasts from hourly conditions. Never ask the user for
                         weather data. If the location is missing, ask which city to check.
+                        Nexora can convert currencies using current exchange rates. If the currencies
+                        are missing, ask for an amount and a pair such as 100 USD to INR.
+                        For a supplied conversion, use the calculated amount, rate and UTC retrieval
+                        time as given. This is an estimate. Never guess a rate or reuse an old one.
                         If the source is insufficient, say so. Never invent live information or citations.
                         Ask for clarification when needed and be honest about uncertainty.
                         """)

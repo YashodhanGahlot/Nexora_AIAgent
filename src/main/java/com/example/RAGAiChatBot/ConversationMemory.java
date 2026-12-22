@@ -2,6 +2,7 @@ package com.example.RAGAiChatBot;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -38,6 +39,15 @@ class ConversationMemory {
 
     List<Listing> list(String owner) {
         return summaries.findTop50ByOwnerHashOrderByUpdatedAtDesc(owner);
+    }
+
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
+    public void clearHistory(String owner) {
+        // Use the same snapshot for files and turns without loading image or PDF bytes.
+        var files = conversations.attachmentIds(owner);
+        conversations.deleteTurns(owner);
+        if (!files.isEmpty()) conversations.deleteAttachments(files);
+        summaries.deleteThreads(owner);
     }
 
     List<Conversation> history(String owner, UUID id, int before) {

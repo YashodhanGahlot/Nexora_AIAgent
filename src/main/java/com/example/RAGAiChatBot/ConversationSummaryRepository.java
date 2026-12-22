@@ -14,6 +14,10 @@ public interface ConversationSummaryRepository extends JpaRepository<Conversatio
     Optional<ConversationSummary> findByIdAndOwnerHash(UUID id, String ownerHash);
     List<ConversationMemory.Listing> findTop50ByOwnerHashOrderByUpdatedAtDesc(String ownerHash);
 
+    @Modifying
+    @Query("delete from ConversationSummary t where t.ownerHash = :owner")
+    void deleteThreads(String owner);
+
     // Summary progress is independent of the optimistic version for new turns.
     @Transactional
     @Modifying

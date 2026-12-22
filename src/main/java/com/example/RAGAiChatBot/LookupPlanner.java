@@ -22,7 +22,9 @@ final class LookupPlanner {
             into location. Leave it empty if missing. Never infer a location or output an address.
             WEB for self-contained public questions needing up-to-date or source-specific
             verification, such as opening hours, schedules, availability, changing facts, sports,
-            recent developments, leadership, public announcements, products or prices.
+            recent developments, leadership, public announcements, products, prices or currency
+            conversions with a specified pair. Use DIRECT for questions about conversion capabilities
+            or requests missing a currency.
             DIRECT for stable facts, general explanations, chat, writing, coding, private data,
             ambiguous follow-ups, or requests to avoid lookup. Prefer DIRECT if uncertain.
             For WEB and DIRECT always return an empty location. Never supply search terms.

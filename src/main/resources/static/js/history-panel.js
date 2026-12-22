@@ -1,8 +1,12 @@
-export function setupHistoryPanel({ historyList, openChat, hint, setBusy }) {
+export function setupHistoryPanel({ historyList, clearHistory, openChat, onClear, hint, setBusy }) {
   const historyPanel = document.getElementById("historyPanel");
   const historyToggle = document.getElementById("historyToggle");
   const historyItem = document.getElementById("historyItem");
   const historyState = document.getElementById("historyState");
+  const clearDialog = document.getElementById("clearDialog");
+  const cancelClear = document.getElementById("cancelClear");
+  const confirmClear = document.getElementById("confirmClear");
+  const clearError = document.getElementById("clearError");
   const historyDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
   const compact = window.matchMedia("(max-width: 980px)");
   let conversationId = "";
@@ -31,13 +35,47 @@ export function setupHistoryPanel({ historyList, openChat, hint, setBusy }) {
     }
   };
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && historyPanel.open) {
+    if (event.key === "Escape" && historyPanel.open && !clearDialog.open) {
       event.preventDefault();
       showHistory(false);
       historyToggle.focus();
     }
   });
   compact.onchange = () => showHistory(false);
+
+  clearHistory.onclick = () => {
+    clearError.hidden = true;
+    clearDialog.showModal();
+  };
+  cancelClear.onclick = () => clearDialog.close();
+  clearDialog.oncancel = event => {
+    if (confirmClear.disabled) event.preventDefault();
+  };
+  confirmClear.onclick = async () => {
+    setBusy(true);
+    clearError.hidden = true;
+    cancelClear.disabled = confirmClear.disabled = true;
+    confirmClear.textContent = "Clearing…";
+    try {
+      const response = await fetch("/api/conversations", { method: "DELETE" });
+      if (response.status !== 204) throw new Error();
+    } catch {
+      clearError.hidden = false;
+      return;
+    } finally {
+      setBusy(false);
+      cancelClear.disabled = confirmClear.disabled = false;
+      confirmClear.textContent = "Clear history";
+    }
+    clearDialog.close();
+    if (compact.matches) showHistory(false);
+    historyList.replaceChildren();
+    clearHistory.hidden = true;
+    historyState.textContent = "Your saved chats will appear here.";
+    historyState.hidden = false;
+    onClear();
+    hint.textContent = "Chat history cleared.";
+  };
 
   function select(id) {
     conversationId = id;
@@ -66,6 +104,7 @@ export function setupHistoryPanel({ historyList, openChat, hint, setBusy }) {
     time.dateTime = updated.toISOString();
     time.textContent = historyDate.format(updated);
     historyList.prepend(button);
+    clearHistory.hidden = false;
     historyState.hidden = true;
   }
 

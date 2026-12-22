@@ -2,6 +2,7 @@ import { readChatStream } from "../chat-stream.js";
 import { showDownload, showGeneratedFile } from "./attachments.js";
 import { setupDictation } from "./dictation.js";
 import { setupHistoryPanel } from "./history-panel.js";
+import { replyText, showReply } from "./reply-text.js";
 
 const scrollArea = document.getElementById("scroll");
 const chatBox = document.getElementById("chatBox");
@@ -10,6 +11,7 @@ const suggest = document.getElementById("suggest");
 const reset = document.getElementById("reset");
 const earlier = document.getElementById("earlier");
 const historyList = document.getElementById("history");
+const clearHistory = document.getElementById("clearHistory");
 const theme = document.getElementById("theme");
 
 const form = document.getElementById("chatForm");
@@ -57,7 +59,10 @@ let mode = "chat";
 let dictated = false;
 let firstTurn = 1;
 
-const historyPanel = setupHistoryPanel({ historyList, openChat, hint, setBusy });
+const historyPanel = setupHistoryPanel({
+  historyList, clearHistory, openChat, hint, setBusy,
+  onClear: () => resetChat("", { keepDraft: true })
+});
 const { canRecord, transcribe } = setupDictation({ record, hint, setBusy, onTranscript: insertTranscript });
 
 function insertTranscript(transcript) {
@@ -98,7 +103,7 @@ selectMode("chat");
 function setBusy(busy) {
   send.disabled = reset.disabled = style.disabled = record.disabled = busy;
   recording.disabled = busy || mode !== "voice-to-text";
-  historyList.inert = earlier.disabled = busy;
+  historyList.inert = earlier.disabled = clearHistory.disabled = busy;
   for (const button of modes) button.disabled = busy;
 }
 
@@ -128,17 +133,20 @@ function setChatting(active) {
   else questions.before(form);
 }
 
-function resetChat(id) {
+function resetChat(id, { keepDraft = false } = {}) {
   for (const link of chatBox.querySelectorAll('a[download][href^="blob:"]')) URL.revokeObjectURL(link.href);
   chatBox.replaceChildren();
+  firstTurn = 1;
   earlier.hidden = true;
   historyPanel.select(id);
   setChatting(Boolean(id));
-  form.reset();
-  selectMode("chat");
   scrollArea.scrollTop = 0;
-  dictated = false;
-  input.focus();
+  if (!keepDraft) {
+    form.reset();
+    dictated = false;
+  }
+  selectMode(keepDraft ? mode : "chat");
+  (input.hidden ? recording : input).focus();
 }
 
 const promptLabels = [...questions.querySelectorAll(".query")];
@@ -196,10 +204,12 @@ async function openChat(id, older = false) {
     const batch = document.createDocumentFragment();
     for (const turn of turns) {
       addMessage(turn.userMessage, turn.transcribed ? "user transcribed" : "user", batch, turn.sentAt);
-      const reply = addMessage(turn.assistantMessage, "bot", batch, turn.answeredAt);
+      const reply = addMessage("", "bot", batch, turn.answeredAt);
       if (turn.attachmentType) {
         const file = url + "/turns/" + encodeURIComponent(turn.id) + "/file";
         showDownload(reply, file, turn.attachmentType === "image", turn.imageStyle);
+      } else {
+        showReply(reply, turn.userMessage, turn.assistantMessage);
       }
     }
     chatBox.prepend(batch);
@@ -215,9 +225,10 @@ async function openChat(id, older = false) {
 
 earlier.onclick = () => openChat(historyPanel.activeId, true);
 
-function showChatReply(response, reply) {
+async function showChatReply(response, reply, question) {
   const output = document.createTextNode("");
-  return readChatStream(response, status => {
+  let answer = "";
+  const id = await readChatStream(response, status => {
     if (reply.textContent !== status) reply.textContent = status;
   }, (text, first) => {
     const follow = scrollArea.scrollHeight - scrollArea.scrollTop - scrollArea.clientHeight < 60;
@@ -225,9 +236,16 @@ function showChatReply(response, reply) {
       reply.classList.remove("pending");
       reply.replaceChildren(output);
     }
-    output.appendData(text);
+    answer += text;
+    output.data = replyText(question, answer, true);
     if (follow) scrollArea.scrollTop = scrollArea.scrollHeight;
   });
+  if (output.parentNode) {
+    const follow = scrollArea.scrollHeight - scrollArea.scrollTop - scrollArea.clientHeight < 60;
+    showReply(reply, question, answer);
+    if (follow) scrollArea.scrollTop = scrollArea.scrollHeight;
+  }
+  return id;
 }
 
 async function requestError(response) {
@@ -267,7 +285,7 @@ async function ask(query, transcribed = false) {
     }
     const id = image || pdf
       ? await showGeneratedFile(response, reply, image, style.value)
-      : await showChatReply(response, reply);
+      : await showChatReply(response, reply, query);
     if (id) {
       historyPanel.remember(id, query, Date.now());
       historyPanel.select(id);

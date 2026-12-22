@@ -2,6 +2,7 @@ package com.example.RAGAiChatBot;
 
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 import java.util.List;
@@ -11,6 +12,20 @@ import java.util.UUID;
 public interface ConversationRepository extends JpaRepository<Conversation, UUID> {
     @EntityGraph(attributePaths = {"image", "pdf"})
     Optional<Conversation> findByIdAndThreadIdAndThreadOwnerHash(UUID id, UUID threadId, String ownerHash);
+
+    @Query("""
+            select coalesce(c.image.id, c.pdf.id) from Conversation c
+             where c.thread.ownerHash = :owner and (c.image is not null or c.pdf is not null)
+            """)
+    List<UUID> attachmentIds(String owner);
+
+    @Modifying
+    @Query("delete from Conversation c where c.thread.id in (select t.id from ConversationSummary t where t.ownerHash = :owner)")
+    void deleteTurns(String owner);
+
+    @Modifying
+    @Query("delete from ConversationFile f where f.id in :ids")
+    void deleteAttachments(List<UUID> ids);
 
     // Keep the last turn even just after a summary. Bound the window if a summary is delayed.
     @Query("""

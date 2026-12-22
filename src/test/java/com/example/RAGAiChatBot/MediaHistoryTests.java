@@ -26,6 +26,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
@@ -66,6 +67,7 @@ class MediaHistoryTests {
     @MockitoSpyBean GoogleGenAiChatModel model;
     @Autowired ConversationSummaryRepository threads;
     @Autowired ConversationRepository conversations;
+    @Autowired ConversationMemory memory;
     @Autowired EntityManagerFactory entityManagerFactory;
     @Autowired JdbcTemplate db;
 
@@ -93,6 +95,46 @@ class MediaHistoryTests {
 
     @AfterEach
     void close() { browser.close(); }
+
+    @Test
+    void clearsChatsBeyondTheSidebarLimit() throws Exception {
+        String first = post("chat", "Plan a trip.", null).headers().firstValue(HEADER).orElseThrow();
+        String owner = threads.findById(UUID.fromString(first)).orElseThrow().ownerHash();
+        for (int i = 0; i < 50; i++) {
+            var sent = Instant.now();
+            memory.append(new ConversationSummary(owner, "Question", sent), "Question", sent, "Answer");
+        }
+        assertThat(history("").size()).isEqualTo(50);
+        assertThat(send(browser, HttpRequest.newBuilder(uri("conversations")).DELETE()).statusCode()).isEqualTo(204);
+        assertThat(history("").size()).isZero();
+        assertThat(get(browser, first).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void clearsAllSavedChatsAndFilesOnlyForTheRequestingBrowser() throws Exception {
+        try (var other = HttpClient.newBuilder().cookieHandler(new CookieManager()).build()) {
+            String kept = send(other, request("text-to-pdf", NOTES, null)).headers().firstValue(HEADER).orElseThrow();
+            int fileCount = db.queryForObject("select count(*) from conversation_files", Integer.class);
+            String id = post("text-to-image?style=watercolor", LAKE, null).headers().firstValue(HEADER).orElseThrow();
+            post("text-to-pdf", NOTES, id);
+            String chat = post("chat", "Plan a trip.", null).headers().firstValue(HEADER).orElseThrow();
+            String image = id + "/turns/" + history(id).get(0).get("id").asString() + "/file";
+
+            var clear = HttpRequest.newBuilder(uri("conversations")).DELETE();
+            assertThat(send(browser, clear).statusCode()).isEqualTo(204);
+            assertThat(history("").size()).isZero();
+            assertThat(get(browser, id).statusCode()).isEqualTo(404);
+            assertThat(get(browser, chat).statusCode()).isEqualTo(404);
+            assertThat(get(browser, image).statusCode()).isEqualTo(404);
+            assertThat(db.queryForObject("select count(*) from conversation_files", Integer.class)).isEqualTo(fileCount);
+            assertThat(send(browser, clear).statusCode()).isEqualTo(204);
+
+            var keptTurn = json.readTree(get(other, kept).body()).get(0);
+            assertThat(get(other, kept + "/turns/" + keptTurn.get("id").asString() + "/file").body()).isEqualTo(PDF);
+            assertThat(post("text-to-pdf", NOTES, null).statusCode()).isEqualTo(200);
+            assertThat(history("").size()).isEqualTo(1);
+        }
+    }
 
     @Test
     void restoresBothFilesWithOwnerAndThreadChecksWithoutInliningBytes() throws Exception {

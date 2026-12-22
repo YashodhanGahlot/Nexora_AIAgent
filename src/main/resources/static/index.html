@@ -18,12 +18,26 @@
   </h2>
   <p id="historyState" role="status">Loading chats…</p>
   <nav id="history" aria-label="Saved chats"></nav>
+  <button id="clearHistory" type="button" aria-haspopup="dialog" hidden>
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7"/></svg>
+    Clear history
+  </button>
   <template id="historyItem">
     <button type="button">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-5 4Z"/></svg>
       <span><strong></strong><time></time></span>
     </button>
   </template>
+</dialog>
+
+<dialog id="clearDialog" aria-labelledby="clearTitle" aria-describedby="clearDescription">
+  <h2 id="clearTitle">Clear all chat history?</h2>
+  <p id="clearDescription">This permanently deletes every chat saved for this browser, including messages, images and PDFs. You can’t undo this.</p>
+  <p id="clearError" role="alert" hidden>Couldn’t clear your history. Please try again.</p>
+  <div>
+    <button id="cancelClear" type="button" autofocus>Cancel</button>
+    <button id="confirmClear" type="button">Clear history</button>
+  </div>
 </dialog>
 
 <div class="workspace">
