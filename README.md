@@ -315,4 +315,4 @@ PostgreSQL, set `NEXORA_TEST_DB_URL`, `NEXORA_TEST_DB_USER`, and
 
 ---
 
-**Developed by [Yashodhan Gahlot](https://github.com/YashodhanGahlot)**
+**[Yashodhan Gahlot](https://github.com/YashodhanGahlot)**
